@@ -1,0 +1,38 @@
+# ---- 本仓自研产物 ----
+# 语料与隐私（硬规则：绝不入库）
+corpus/
+data/
+*.jsonl
+logs/
+feedback/
+
+# 模型与权重
+*.onnx
+*.ckpt
+*.safetensors
+*.gguf
+runs/
+
+# Python
+__pycache__/
+.venv/
+venv/
+*.pyc
+
+# 构建产物
+build/
+out/
+dist/
+*.obj
+*.dll
+*.lib
+*.exp
+*.pdb
+
+# ---- 参考克隆（只读，独立 git 仓库）----
+reference/
+
+# 编辑器/系统
+.vs/
+.idea/
+Thumbs.db
