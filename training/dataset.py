@@ -3,7 +3,6 @@
 import json
 
 import numpy as np
-import torch
 
 CTX_MAX = 128  # 上文最多 token（右侧截断保留末尾）
 SYL_MAX = 32   # 音节最多 token
@@ -53,6 +52,7 @@ def load_pairs(path="pairs.jsonl", limit=None):
 
 def _pad(seqs, pad_id, max_len=None):
     """右侧 padding；超出 max_len 的序列整体截断（保留前 max_len 个）。"""
+    import torch
     m = max(len(s) for s in seqs)
     if max_len:
         m = min(m, max_len)
@@ -232,6 +232,7 @@ def build_prefix_mask(ctx_len, py_len, total, device=None):
     拼音 token 看 左文+拼音（拼音内部仍双向）；
     右文/分界符全看（它们不参与缓存）。
     """
+    import torch
     idx = torch.arange(total, device=device)
     cl = torch.as_tensor(list(ctx_len), device=device, dtype=torch.long)[:, None, None]
     pe = cl + torch.as_tensor(list(py_len), device=device, dtype=torch.long)[:, None, None]
