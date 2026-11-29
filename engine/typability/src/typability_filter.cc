@@ -1,0 +1,134 @@
+// Typability Filter 实现。
+//
+// 流程：当前活动段的原始字母 + 左上下文（commit_history + 前序已选段）→
+// HTTP 问引擎要续写候选 → 插在该段候选列表最前。超时/失败 → 原样返回
+// （原生候选照旧）。引擎死了绝不拖慢打字（熔断）。
+
+#include "typability_filter.h"
+#include "http_client.h"
+
+#include <rime/candidate.h>
+#include <rime/composition.h>
+#include <rime/context.h>
+#include <rime/engine.h>
+#include <rime/commit_history.h>
+#include <rime/translation.h>
+
+#include <chrono>
+#include <vector>
+
+namespace typability {
+
+// 引擎不可用时的熔断：连续 2 次失败 → 3 秒内不再发请求。
+static int g_fails = 0;
+// Windows 的 min/max 宏会污染 std::min/max，用括号包住规避
+static std::chrono::steady_clock::time_point g_cooldown_until =
+    (std::chrono::steady_clock::time_point::min)();
+
+// commit_history：更早（本 composition 之前）已提交的文本。
+// 注意：composition 内部分段选择的候选（如选了「混」后的剩余段）此时
+// 还没进 commit_history，要单独从 composition 的前序已选段取（见 Apply）。
+static std::string build_history(rime::Engine* engine) {
+  if (!engine) return "";
+  auto ctx = engine->context();
+  if (!ctx) return "";
+  const auto& hist = ctx->commit_history();
+  std::string out;
+  for (auto it = hist.rbegin(); it != hist.rend() && out.size() < 128; ++it) {
+    out = it->text + out;
+  }
+  if (out.size() > 128) out = out.substr(out.size() - 128);
+  return out;
+}
+
+an<Translation> TypabilityFilter::Apply(an<Translation> translation,
+                                        CandidateList* candidates) {
+  auto* ctx = engine_ ? engine_->context() : nullptr;
+  if (!ctx) return translation;
+
+  // Rime 按段翻译，本 filter 只挂在 comp.back()（当前活动段）的菜单上；
+  // 而 ctx->input() 永远是整个 composition 的原始串——用户在前面段选完字
+  // （如 hunyuan 选了「混」）后它依然是 "hunyuan"。必须按活动段切片，
+  // 否则剩余输入的菜单里模型仍拿全串从头重算，无视用户已做的选择
+  //（实测：选完首段后，剩余段的菜单仍会从全串重推同音错词）。
+  auto& comp = ctx->composition();
+  if (comp.empty()) return translation;
+  const Segment& seg = comp.back();
+  const std::string& full = ctx->input();
+  if (seg.end <= seg.start || seg.end > full.size()) return translation;
+  const std::string input = full.substr(seg.start, seg.end - seg.start);
+  if (input.size() < 2) return translation;  // 1 个字母不值得整句
+
+  // 左上下文 = 更早的已提交文本 + 本 composition 前序段的已选候选文本。
+  // 例：composition 为 [混|yuan] 时，前序段给「混」，模型以 混+yuan 续写。
+  std::string ctx_text = build_history(engine_);
+  for (size_t i = 0; i + 1 < comp.size(); ++i) {
+    const Segment& s = comp[i];
+    if (auto c = s.GetSelectedCandidate()) {
+      ctx_text += c->text();
+    } else if (s.end > s.start && s.end <= full.size()) {
+      ctx_text += full.substr(s.start, s.end - s.start);
+    }
+  }
+
+  LOG(INFO) << "[typability] apply seg=[" << seg.start << "," << seg.end
+            << ") input='" << input << "' ctx='" << ctx_text << "'";
+
+  std::string key = ctx_text + "|" + input;
+  std::string body;
+  auto it = cache_.find(key);
+  if (it != cache_.end()) {
+    body = it->second;
+  } else {
+    // 熔断中：引擎不可用，直接回落原生候选，不发任何请求
+    auto now = std::chrono::steady_clock::now();
+    if (now < g_cooldown_until) return translation;
+
+    // input 是原始连续拼音，引擎侧自己做音节切分
+    std::string req = ctx_text + "\t" + input + "\n";
+    bool ok = http_decode("127.0.0.1", 8137, req, 120, &body);
+    if (!ok) {
+      // 失败计数：连续 2 次后进入 3 秒冷却
+      if (++g_fails >= 2) {
+        g_cooldown_until = now + std::chrono::seconds(3);
+        LOG(WARNING) << "[typability] engine unreachable, cooldown 3s";
+      }
+      return translation;  // 引擎睡/死 → 原生候选兜底
+    }
+    g_fails = 0;
+    if (body.empty()) return translation;  // 引擎说没候选（如英文/垃圾输入）
+    if (cache_.size() > 128) cache_.clear();
+    cache_[key] = body;
+  }
+
+  auto head = New<FifoTranslation>();
+  int rank = 0;
+  size_t pos = 0;
+  while (pos < body.size() && rank < 8) {
+    size_t nl = body.find('\n', pos);
+    if (nl == std::string::npos) nl = body.size();
+    std::string line = body.substr(pos, nl - pos);
+    pos = nl + 1;
+    if (line.empty()) continue;
+    size_t tab = line.find('\t');
+    if (tab == std::string::npos) continue;
+    std::string text = line.substr(0, tab);
+    if (text.empty()) continue;
+    // 候选只覆盖当前活动段（模型给出的就是这段输入的续写文本），
+    // 选它时 Rime 才能正确截断/提交，不会碰前面的已选段。
+    auto cand = New<SimpleCandidate>("typability", seg.start, seg.end, text,
+                                     "[T]");
+    cand->set_quality(1000.0 - rank);  // 整句候选整体压过原生
+    head->Append(cand);
+    rank++;
+  }
+  if (rank == 0) return translation;
+
+  // 原生候选接在后面
+  for (; !translation->exhausted(); translation->Next()) {
+    if (auto c = translation->Peek()) head->Append(c);
+  }
+  return head;
+}
+
+}  // namespace typability

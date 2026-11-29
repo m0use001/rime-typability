@@ -1,0 +1,37 @@
+# Typability 适配层 schema patch（雾凇拼音）
+# 放到 %APPDATA%\Rime\rime_ice.custom.yaml 后「重新部署」即生效。
+#
+# 只挂 Filter（整句候选），不挂按音节的 Translator：
+# Translator 会被 Rime 按音节调用一次，打 4 音节就发 4 次请求；
+# Filter 每次菜单构建只调一次，且能拿到整段输入做整句解码。
+#
+# 重述 translators 列表是为了保持原生顺序（不插入 typability）。
+patch:
+  engine/translators:
+    - punct_translator
+    - script_translator
+    - "lua_translator@*date_translator"
+    - "lua_translator@*lunar"
+    - "lua_translator@*uuid"
+    - table_translator@custom_phrase
+    - table_translator@melt_eng
+    - table_translator@cn_en
+    - table_translator@radical_lookup
+    - "lua_translator@*unicode"
+    - "lua_translator@*number_translator"
+    - "lua_translator@*calc_translator"
+    - "lua_translator@*force_gc"
+  engine/filters:
+    - typability_filter
+    - typability_logger
+    - "lua_filter@*corrector"
+    - "reverse_lookup_filter@radical_reverse_lookup"
+    - "lua_filter@*autocap_filter"
+    - "lua_filter@*v_filter"
+    - "lua_filter@*pin_cand_filter"
+    - "lua_filter@*long_word_filter"
+    - "lua_filter@*reduce_english_filter"
+    - "simplifier@emoji"
+    - "simplifier@traditionalize"
+    - "lua_filter@*search@radical_pinyin"
+    - uniquifier

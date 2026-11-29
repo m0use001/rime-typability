@@ -8,6 +8,9 @@ feedback/
 
 # 模型与权重
 *.onnx
+*.onnx.data
+*.pt
+*.pth
 *.ckpt
 *.safetensors
 *.gguf
@@ -32,7 +35,24 @@ dist/
 # ---- 参考克隆（只读，独立 git 仓库）----
 reference/
 
+# 日志与工具产物
+*.log
+tools/*.exe
+
+# 安全扫描产物
+.mimosa/
+
 # 编辑器/系统
 .vs/
 .idea/
 Thumbs.db
+thirdparty/
+reference/weasel/librime/deps/boost*
+
+# 挂键产物（个人语料+模型的打包，绝不入库）
+bundles/
+bundle_*.zip
+
+# 运行时状态（指针/暂停标志，不入库）
+engine/model_active.txt
+engine/personalization_paused
