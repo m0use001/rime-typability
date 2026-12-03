@@ -96,6 +96,8 @@ def main():
     ap.add_argument("--holdout", default="data/feedback_user_holdout.jsonl",
                     help="个人留出集（收益轴：个性化必须在这里赢）")
     ap.add_argument("--replay", default="data/pairs2.jsonl")
+    ap.add_argument("--distill", default="data/replay_heavy.jsonl",
+                    help="S3 蒸馏信号：max384 teacher 重放的救回 case（不存在则跳过）")
     ap.add_argument("--steps", type=int, default=100)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--replay-ratio", type=float, default=0.85,
@@ -128,6 +130,24 @@ def main():
 
     user = load_pairs(args.feedback, limit=None) if Path(args.feedback).exists() else []
     user = [r for r in user if r.get("w", 0) > 0]
+    # S3 蒸馏：吃 S1 产出的 replay_heavy.jsonl（max384 teacher 的"救回第一"case），
+    # 用 teacher 的首选作训练目标——把重模型的判断沉淀进在线小模型。
+    # 文件不存在（首次/未跑 S1）则跳过，不影响正常微调。
+    n_distill = 0
+    distill_path = Path(args.distill)
+    if distill_path.exists():
+        import json as _json
+        for line in distill_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                r = _json.loads(line)
+            except Exception:
+                continue
+            if (r.get("rank_heavy", 9) < r.get("rank_light", 9)
+                    and r.get("heavy_top")):
+                user.append({"ctx": r.get("ctx", ""), "raw": r["raw"],
+                             "out": list(r["heavy_top"]), "w": 1.5, "tag": "distill"})
+                n_distill += 1
+        print(f"蒸馏样本 {n_distill}（teacher 救回 case）", file=sys.stderr)
     if not user:
         print("无有效反馈样本，退出（门禁视为未触发）", file=sys.stderr)
         sys.exit(3)  # 3 = 未发布（nightly 据此不更新指针）

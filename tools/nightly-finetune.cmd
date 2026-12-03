@@ -19,30 +19,21 @@ set PYTHONIOENCODING=utf-8
 cd /d %REPO%\training
 
 echo === nightly %DATE% %TIME% === >> "%LOGDIR%\nightly.log"
-if not exist "%LOGDIR%\feedback.jsonl" (
-  echo no feedback file yet, skip >> "%LOGDIR%\nightly.log"
-  exit /b 0
-)
+if not exist "%LOGDIR%\feedback.jsonl" goto nofeedback
 
 rem the user may have unmounted the personalization plug (one-click off);
 rem respect that -- do not retrain, do not re-mount anything.
-if exist "%REPO%\engine\personalization_paused" (
-  echo personalization paused by user; nightly does nothing >> "%LOGDIR%\nightly.log"
-  echo === nightly done (paused) === >> "%LOGDIR%\nightly.log"
-  exit /b 0
-)
-
+if exist "%REPO%\engine\personalization_paused" goto paused
 rem snapshot the log (logger keeps appending; aggregate a stable copy)
 copy /y "%LOGDIR%\feedback.jsonl" "data\feedback_raw_snapshot.jsonl" >nul
 rem stdout pipeline: train split and personal holdout split (deterministic by hash)
 %PY% aggregate_real.py "data\feedback_raw_snapshot.jsonl" > data\feedback_user_v2.jsonl 2>> "%LOGDIR%\nightly.log"
 %PY% aggregate_real.py "data\feedback_raw_snapshot.jsonl" --split holdout > data\feedback_user_holdout.jsonl 2>> "%LOGDIR%\nightly.log"
-
 rem first run: seed the nightly model from the live master (fp32)
 if not exist model_max320_nightly.pt copy /y model_max320.pt model_max320_nightly.pt >> "%LOGDIR%\nightly.log" 2>&1
 
 rem finetune2 exits 0 only when it actually published (both gate axes passed)
-%PY% finetune2.py --tag max320_nightly --gate-prefix _max320_int8 --feedback data\feedback_user_v2.jsonl --holdout data\feedback_user_holdout.jsonl >> "%LOGDIR%\nightly.log" 2>&1
+%PY% finetune2.py --tag max320_nightly --gate-prefix _max320_int8 --feedback data\feedback_user_v2.jsonl --holdout data\feedback_user_holdout.jsonl --distill data\replay_heavy.jsonl >> "%LOGDIR%\nightly.log" 2>&1
 if errorlevel 3 goto nopublish
 if errorlevel 1 goto failed
 
@@ -58,12 +49,21 @@ call %REPO%\tools\restart-engine.cmd >> "%LOGDIR%\nightly.log" 2>&1
 rem materialize the new personalized model as a mountable bundle ("plug"):
 rem the user can unmount it any time and still keep/share the artifact.
 %REPO%\.venv\Scripts\python.exe %REPO%\tools\bundle.py capture personal >> "%LOGDIR%\nightly.log" 2>&1
-rem ---- S1/S2 睡眠巩固（ROADMAP 2.8）----
-rem S1: 重模型重放评估（ctx128+beam8），产出蒸馏空间报告 + replay_heavy.jsonl
-%REPO%\.venv\Scripts\python.exe %REPO%\training\nightly_replay.py >> "%LOGDIR%\nightly.log" 2>&1
-rem S2: 词表挖掘，产物落仓库 data/（应用仍是手动步骤，不改用户配置）
+rem ---- S1/S2 sleep consolidation (ROADMAP 2.8) ----
+rem S1: heavy replay eval (ctx128+beam8), distillation report + replay_heavy.jsonl
+%REPO%\.venv\Scripts\python.exe %REPO%\training\nightly_replay.py --prefix _max384 >> "%LOGDIR%\nightly.log" 2>&1
+rem S2: lexicon mining, output to data/ (apply is manual, no user config change)
 %REPO%\.venv\Scripts\python.exe %REPO%\training\mine_lexicon.py --apply >> "%LOGDIR%\nightly.log" 2>&1
 echo === nightly done === >> "%LOGDIR%\nightly.log"
+exit /b 0
+
+:nofeedback
+echo no feedback file yet, skip >> "%LOGDIR%\nightly.log"
+exit /b 0
+
+:paused
+echo personalization paused by user; nightly does nothing >> "%LOGDIR%\nightly.log"
+echo === nightly done (paused) === >> "%LOGDIR%\nightly.log"
 exit /b 0
 
 :nopublish

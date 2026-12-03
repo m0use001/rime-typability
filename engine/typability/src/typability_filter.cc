@@ -101,6 +101,20 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
     cache_[key] = body;
   }
 
+  // 先收集原生候选、记录其 quality 底：神经候选改排在原生之后，
+  // 不再用固定 1000 硬压——硬压使神经 top-1 一旦猜错，就把正确的
+  // 原生候选挤到后面（实测非首选事件里 95% 选的是原生候选）。
+  std::vector<an<Candidate>> natives;
+  float native_min_q = 1e9f;
+  for (; !translation->exhausted(); translation->Next()) {
+    if (auto c = translation->Peek()) {
+      natives.push_back(c);
+      float q = c->quality();
+      if (q < native_min_q) native_min_q = q;
+    }
+  }
+  const bool has_native = !natives.empty();
+
   auto head = New<FifoTranslation>();
   int rank = 0;
   size_t pos = 0;
@@ -118,16 +132,18 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
     // 选它时 Rime 才能正确截断/提交，不会碰前面的已选段。
     auto cand = New<SimpleCandidate>("typability", seg.start, seg.end, text,
                                      "[T]");
-    cand->set_quality(1000.0 - rank);  // 整句候选整体压过原生
+    // A 方案：排在原生候选之后（原生正常排序优先，神经候选作补充）。
+    // 无原生候选时退回固定高位，保证神经候选仍可见。
+    float q = has_native ? (native_min_q - 0.5f - rank * 0.1f)
+                         : (1000.0f - rank);
+    cand->set_quality(q);
     head->Append(cand);
     rank++;
   }
   if (rank == 0) return translation;
 
-  // 原生候选接在后面
-  for (; !translation->exhausted(); translation->Next()) {
-    if (auto c = translation->Peek()) head->Append(c);
-  }
+  // 原生候选按原排序在前
+  for (auto& c : natives) head->Append(c);
   return head;
 }
 
