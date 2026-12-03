@@ -15,7 +15,46 @@
 #include <direct.h>
 #include <ctime>
 
+// 前台 App 采集（场景信号地基，ROADMAP 2.9 / 3.0-E）：GetForegroundWindow →
+// 进程路径取文件名（如 "WeChat.exe"）。user32 非 librime 默认链库，pragma 注入。
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#pragma comment(lib, "user32.lib")
+
 namespace typability {
+
+// 前台窗口宿主进程名。任何失败都返回空串（静默降级，绝不拖慢输入）。
+// 事件本身低频且这些是微秒级系统调用，不做缓存。
+static std::string ForegroundApp() {
+  std::string result;
+  try {
+    HWND hwnd = GetForegroundWindow();
+    if (!hwnd) return result;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (!pid) return result;
+    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!proc) return result;
+    wchar_t path[MAX_PATH] = {};
+    DWORD len = MAX_PATH;
+    if (QueryFullProcessImageNameW(proc, 0, path, &len) && len > 0) {
+      std::wstring wname(path, len);
+      size_t pos = wname.find_last_of(L'\\');
+      if (pos != std::wstring::npos) wname = wname.substr(pos + 1);
+      result.reserve(wname.size());
+      for (wchar_t wc : wname) result += (wc < 128) ? static_cast<char>(wc) : '?';
+    }
+    CloseHandle(proc);
+  } catch (...) {
+    result.clear();
+  }
+  return result;
+}
 
 // 最小 JSON 字符串转义（控制字符按空格丢弃，够用且不会写出非法 JSON）
 static std::string jesc(const std::string& s) {
@@ -110,7 +149,7 @@ void TypabilityLogger::OnSelect(Context* ctx) {
     }
     long ts = static_cast<long>(std::time(nullptr));
     std::string line = "{\"ts\":" + std::to_string(ts) +
-                       ",\"platform\":\"win\",\"app\":\"\""
+                       ",\"platform\":\"win\",\"app\":\"" + jesc(ForegroundApp()) + "\""
                        ",\"ctx\":\"" + jesc(ctx_text_of(engine_)) +
                        "\",\"input\":\"" + jesc(ctx->input()) +
                        "\",\"cands\":[" + cands +
@@ -129,7 +168,7 @@ void TypabilityLogger::OnCommit(Context* ctx) {
   try {
     long ts = static_cast<long>(std::time(nullptr));
     std::string line = "{\"ts\":" + std::to_string(ts) +
-                       ",\"platform\":\"win\",\"app\":\"\""
+                       ",\"platform\":\"win\",\"app\":\"" + jesc(ForegroundApp()) + "\""
                        ",\"ctx\":\"" + jesc(ctx_text_of(engine_)) +
                        "\",\"text\":\"" + jesc(ctx->GetCommitText()) +
                        "\",\"action\":\"commit\"}";
@@ -143,7 +182,7 @@ void TypabilityLogger::OnDelete(Context* ctx) {
     long ts = static_cast<long>(std::time(nullptr));
     auto selected = ctx->GetSelectedCandidate();
     std::string line = "{\"ts\":" + std::to_string(ts) +
-                       ",\"platform\":\"win\",\"app\":\"\""
+                       ",\"platform\":\"win\",\"app\":\"" + jesc(ForegroundApp()) + "\""
                        ",\"input\":\"" + jesc(ctx->input()) +
                        "\",\"sel_text\":\"" +
                        jesc(selected ? selected->text() : "") +
