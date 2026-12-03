@@ -5,6 +5,7 @@
 // （原生候选照旧）。引擎死了绝不拖慢打字（熔断）。
 
 #include "typability_filter.h"
+#include "app_name.h"
 #include "http_client.h"
 
 #include <rime/candidate.h>
@@ -74,7 +75,8 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
   LOG(INFO) << "[typability] apply seg=[" << seg.start << "," << seg.end
             << ") input='" << input << "' ctx='" << ctx_text << "'";
 
-  std::string key = ctx_text + "|" + input;
+  std::string app = ForegroundApp();
+  std::string key = ctx_text + "|" + input + "|" + app;
   std::string body;
   auto it = cache_.find(key);
   if (it != cache_.end()) {
@@ -84,8 +86,8 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
     auto now = std::chrono::steady_clock::now();
     if (now < g_cooldown_until) return translation;
 
-    // input 是原始连续拼音，引擎侧自己做音节切分
-    std::string req = ctx_text + "\t" + input + "\n";
+    // input 是原始连续拼音，引擎侧自己做音节切分；app 是场景信号（2.9）
+    std::string req = ctx_text + "\t" + input + "\t\t" + app + "\n";
     bool ok = http_decode("127.0.0.1", 8137, req, 120, &body);
     if (!ok) {
       // 失败计数：连续 2 次后进入 3 秒冷却

@@ -3,7 +3,7 @@
 适配层（C++ 插件）通过 HTTP 调这里；模型改动只重启本进程，不碰 rime.dll。
 
 协议（纯文本行协议，见 docs 契约）：
-    POST /decode    body: ctx \t syl1 syl2 ... \n      （音节空格分隔）
+    POST /decode    body: ctx \t syl1 syl2 ... [\t 右上下文 [\t app]] \n
                     resp: 每行 "text\tscore"，最后空行结尾
     GET  /health    resp: ok
 
@@ -38,6 +38,45 @@ SYL_ALLOW = set()   # 频率地板之上的合法音节
 SYL_PREFIX = set()  # 合法音节的全部前缀（尾部截断兜底用）
 MAX_SYL_LEN = 6
 MIN_FREQ = 100      # 低于此出现次数视为噪声（yo/ei/汉字残渣等 44 个）
+
+# ---- 场景画像先验（ROADMAP 2.9 路线 A）----
+# app_profiles.json 由 nightly 按 App 聚合 feedback 产出（app_profile.py）。
+# 热加载：每次 decode stat 一次 mtime（微秒级），变了才重读。
+PROFILE_PATH = os.path.join(_TRAINING, "data", "app_profiles.json")
+APP_MIN_COUNT = 3   # 画像中出现 <3 次的词不足以做先验（噪声地板）
+_prof_mtime = None
+APP_PROFILES = {}
+
+
+def load_profiles():
+    global _prof_mtime, APP_PROFILES
+    try:
+        m = os.path.getmtime(PROFILE_PATH)
+    except OSError:
+        APP_PROFILES, _prof_mtime = {}, None
+        return
+    if m == _prof_mtime:
+        return
+    try:
+        with open(PROFILE_PATH, encoding="utf-8") as f:
+            APP_PROFILES = json.load(f)
+        _prof_mtime = m
+    except (OSError, ValueError):
+        pass  # 半写状态/坏文件：沿用旧画像
+
+
+def apply_app_prior(cands, app):
+    """场景先验（原位稳定重排）：本 App 画像中出现 ≥MIN_COUNT 次的候选浮到
+    神经列表前部（组内保持模型原序）。只动神经候选的相对顺序，绝不新增/删除。"""
+    prof = APP_PROFILES.get(app)
+    if not prof:
+        return cands
+    matched = [c for c in cands if prof.get(c, 0) >= APP_MIN_COUNT]
+    if not matched:
+        return cands
+    rest = [c for c in cands if prof.get(c, 0) < APP_MIN_COUNT]
+    matched.sort(key=lambda c: -prof[c])
+    return matched + rest
 
 
 def load_syllables(path="data/syl_freq.json"):
@@ -161,6 +200,7 @@ class Handler(BaseHTTPRequestHandler):
             ctx = parts[0] if parts else ""
             syl_str = parts[1] if len(parts) > 1 else ""
             ca = parts[2].strip() if len(parts) > 2 else ""  # 右上下文（v2 可选）
+            app = parts[3].strip() if len(parts) > 3 else ""  # 前台 App（2.9 场景先验）
             # 交互路径：上文截断（v2 建议 64=训练分布上限；48 更快）
             ctx = ctx[-CTX_LEN:]
             if getattr(DEC, "is_v2", False):
@@ -176,6 +216,9 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 cands = DEC.beam(ctx, py, ca=ca, est_syl=est, beam=2,
                                  margin=EARLY_STOP)
+                if app:
+                    load_profiles()
+                    cands = apply_app_prior(cands, app)
             else:
                 # 已空格分隔 → 直接用；否则当作原始连续拼音切分
                 if " " in syl_str.strip():
@@ -188,9 +231,12 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(200, b"")
                     return
                 cands = DEC.beam(ctx, syl, beam=2)
+                if app:
+                    load_profiles()
+                    cands = apply_app_prior(cands, app)
             dt = (time.perf_counter() - t0) * 1000
-            print(f"[decode] {dt:5.1f}ms ctx={len(ctx)} in={syl_str!r} -> {cands[:1]}",
-                  file=sys.stderr)
+            print(f"[decode] {dt:5.1f}ms ctx={len(ctx)} in={syl_str!r} "
+                  f"app={app!r} -> {cands[:1]}", file=sys.stderr)
             lines = "".join(f"{t}\t{-i}\n" for i, t in enumerate(cands))
             self._send(200, lines.encode("utf-8"))
         except Exception as e:  # 引擎任何异常都不能拖死输入法
