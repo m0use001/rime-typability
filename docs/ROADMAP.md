@@ -223,7 +223,8 @@ LoraHub/LoRA Soups（连续加权，避开 MoLE 硬路由）、HUOZIIME（端侧
 
 三层架构：
 - **采集层**（小模型侧·实时）：logger 记录 拼音+上下文+**当前 App/前台窗口**+选择。
-  **现状缺口：feedback.jsonl 的 app 字段 100% 空，`typability_logger.cc` 硬编码 `"app":""`，从未采集。**
+  **现状缺口已补齐（2026-12-03，bb686c6）**：`ForegroundApp()`（GetForegroundWindow →
+  QueryFullProcessImageNameW → exe 名）填入 app 字段，实测 `app":"ZCode.exe"`。
 - **分析层**（重模型侧·夜间）：max384 按 App/场景聚合，分析"同拼音不同 App 选不同结果"的歧义，
   产出**场景画像**（每 App 的用词偏好 + 意图模式）
 - **决策层**（小模型侧·实时）：按当前 App 加载对应场景画像/微调
