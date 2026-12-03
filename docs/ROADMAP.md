@@ -231,6 +231,7 @@ LoraHub/LoRA Soups（连续加权，避开 MoLE 硬路由）、HUOZIIME（端侧
 
 小模型"加载哪套微调"三条路线（从轻到重）：
 - **A 场景先验注入**（推荐先做）：当前 App 的场景画像作上下文先验喂小模型（kNN-LM / 场景 token），一套权重
+  - 🔄 2026-12-03 管道已通（bb296d7）：filter 传 app → server 热加载 `data/app_profiles.json` 按场景重排神经候选；nightly S2.5 聚合画像；`replay_app.py` 做基线/先验 rank 对比。冒烟已验证先验浮顶；实际收益待多 App 数据积累
 - **B 每场景 LoRA adapter**：按 App 路由加载（多 adapter 训练 + 动态加载）
 - **C 融合排序器**：场景画像作排序特征（见 2.6）
 
