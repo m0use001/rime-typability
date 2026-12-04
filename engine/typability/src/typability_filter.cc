@@ -58,7 +58,9 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
   const std::string& full = ctx->input();
   if (seg.end <= seg.start || seg.end > full.size()) return translation;
   const std::string input = full.substr(seg.start, seg.end - seg.start);
-  if (input.size() < 2) return translation;  // 1 个字母不值得整句
+  // 单字母也过（2026-12-04）：打一个字母（如 n → 你）同样要神经候选。
+  // 只挡空输入；单字母请求只发生在每次组词的第一个键击，开销可忽略。
+  if (input.empty()) return translation;
 
   // 左上下文 = 更早的已提交文本 + 本 composition 前序段的已选候选文本。
   // 例：composition 为 [混|yuan] 时，前序段给「混」，模型以 混+yuan 续写。
