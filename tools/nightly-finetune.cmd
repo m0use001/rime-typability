@@ -60,6 +60,9 @@ rem Reads the same stable snapshot; server.py hot-reloads data/app_profiles.json
 rem S2.6: kNN user memory (ROADMAP 2.2) -- input -> history selections store.
 rem server.py hot-reloads data/knn_store.json the same way.
 %REPO%\.venv\Scripts\python.exe %REPO%\training\knn_store.py "%REPO%\training\data\feedback_raw_snapshot.jsonl" --out "%REPO%\training\data\knn_store.json" >> "%LOGDIR%\nightly.log" 2>&1
+rem S2.7: real typo distribution (ROADMAP 2.4) -- feeds dataset._aug_typo at
+rem the next full training; refresh stats nightly as evidence accumulates.
+%REPO%\.venv\Scripts\python.exe %REPO%\training\mine_typo.py "%REPO%\training\data\feedback_raw_snapshot.jsonl" --out "%REPO%\training\data\typo_stats.json" >> "%LOGDIR%\nightly.log" 2>&1
 echo === nightly done === >> "%LOGDIR%\nightly.log"
 exit /b 0
 

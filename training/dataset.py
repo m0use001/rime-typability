@@ -3,6 +3,7 @@
 import json
 
 import numpy as np
+from pathlib import Path
 
 CTX_MAX = 128  # 上文最多 token（右侧截断保留末尾）
 SYL_MAX = 32   # 音节最多 token
@@ -157,24 +158,73 @@ def _aug_fuzzy(syl, rng):
     return None
 
 
+_TYPO_STATS = None
+
+
+def _typo_stats():
+    """2.4：真实错字分布（mine_typo.py 从 feedback 挖，data/typo_stats.json）。
+    缺文件/坏文件回落 None（旧均匀路径）。"""
+    global _TYPO_STATS
+    if _TYPO_STATS is None:
+        try:
+            with open(Path(__file__).parent / "data" / "typo_stats.json",
+                      encoding="utf-8") as f:
+                _TYPO_STATS = json.load(f)
+        except (OSError, ValueError):
+            _TYPO_STATS = {}
+    return _TYPO_STATS
+
+
+def _empirical_pick(table, from_ch, rng):
+    """经验混淆表里有 from_ch 就按权重采样；没有回落邻键。"""
+    row = table.get(from_ch)
+    if not row:
+        return None
+    ks = list(row)
+    ws = [row[k] for k in ks]
+    return ks[int(rng.choice(len(ks), p=[w / sum(ws) for w in ws]))]
+
+
 def _aug_typo(raw, rng):
-    """连续拼音串上做 1 处字母级错误（邻键替换/删字/插字/换位）。"""
+    """连续拼音串上做 1 处字母级错误。2.4：op 与替换字母优先按真实分布
+    （mine_typo 挖的 data/typo_stats.json）——真实错法 ~52% 漏字/45% 多字，
+    均匀随机的 sub 为主严重失真。没数据的字母回落 NEIGHBOR。"""
     s = list(raw)
     if len(s) < 3:
         return raw
+    st = _typo_stats()
     i = int(rng.integers(1, len(s)))  # 首字母不动，保留声母可读性
-    op = ["sub", "del", "ins", "swap"][int(rng.integers(0, 4))]
+    ops = st.get("op_dist") or {}
+    if ops and sum(ops.values()) >= 50:
+        names = list(ops)
+        w = [ops[o] for o in names]
+        op = names[int(rng.choice(len(names), p=[x / sum(w) for x in w]))]
+    else:
+        op = ["sub", "del", "ins", "swap"][int(rng.integers(0, 4))]
     if op == "sub":
-        nbs = NEIGHBOR.get(s[i], s[i] + "a")
+        nbs = _empirical_pick(st.get("sub") or {}, s[i], rng)
+        if nbs is None:
+            nbs = NEIGHBOR.get(s[i], s[i] + "a")
         s[i] = nbs[int(rng.integers(0, len(nbs)))]
     elif op == "del":
         del s[i]
     elif op == "ins":
-        nbs = NEIGHBOR.get(s[i], "a")
+        nbs = _empirical_pick(st.get("ins") or {},
+                              s[i - 1] if i > 0 else "^", rng)
+        if nbs is None:
+            nbs = NEIGHBOR.get(s[i], "a")
         s.insert(i, nbs[int(rng.integers(0, len(nbs)))])
     elif op == "swap" and i + 1 < len(s):
         s[i], s[i + 1] = s[i + 1], s[i]
     return "".join(s)
+
+
+def _empirical(st, table, ch):
+    row = (st.get(table) or {}).get(ch)
+    if not row:
+        return None
+    ks = list(row)
+    return [k for _ in [0] for k in [ks for ks in row]] if False else list(row)
 
 
 def augment_rec(r, rng, p_typo=P_TYPO):
