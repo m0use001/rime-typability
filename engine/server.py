@@ -142,6 +142,20 @@ def apply_knn(cands, inp, ctx):
     return out
 
 
+def candidate_evidence(text, inp, ctx, app):
+    """输出候选的证据级（2.6 融合排序的注解，filter 据此决定能否提顶）：
+    3=强 kNN（同上文/高频记忆） 2=kNN 命中 1=场景画像命中 0=纯模型。"""
+    for it in KNN_STORE.get(inp, []):
+        if it["t"] == text:
+            if (_suffix_len(ctx, it.get("x", "")) >= KNN_SUFFIX
+                    or it.get("n", 0) >= KNN_FLOAT_N):
+                return 3
+            return 2
+    if APP_PROFILES.get(app, {}).get(text, 0) >= APP_MIN_COUNT:
+        return 1
+    return 0
+
+
 def load_syllables(path="data/syl_freq.json"):
     """读音节频率表；缺失时退化为 vocab 音节表（等先验）。"""
     global FREQ, SYL_ALLOW, SYL_PREFIX
@@ -305,7 +319,10 @@ class Handler(BaseHTTPRequestHandler):
             dt = (time.perf_counter() - t0) * 1000
             print(f"[decode] {dt:5.1f}ms ctx={len(ctx)} in={syl_str!r} "
                   f"app={app!r} -> {cands[:1]}", file=sys.stderr)
-            lines = "".join(f"{t}\t{-i}\n" for i, t in enumerate(cands))
+            kin = py if getattr(DEC, "is_v2", False) else key  # kNN 查表键
+            lines = "".join(
+                f"{t}\t{-i}\t{candidate_evidence(t, kin, ctx, app)}\n"
+                for i, t in enumerate(cands))
             self._send(200, lines.encode("utf-8"))
         except Exception as e:  # 引擎任何异常都不能拖死输入法
             print(f"[decode] error: {e}", file=sys.stderr)

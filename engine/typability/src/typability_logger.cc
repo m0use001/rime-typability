@@ -107,8 +107,10 @@ void TypabilityLogger::OnSelect(Context* ctx) {
       auto c = seg.menu->GetCandidateAt(i);
       if (!c) continue;
       if (!cands.empty()) cands += ",";
+      // q = quality（2.6 融合排序的训练特征；神经/原生同尺度可比）
       cands += "{\"t\":\"" + jesc(c->text()) + "\",\"src\":\"" +
-               jesc(c->type()) + "\"}";
+               jesc(c->type()) + "\",\"q\":" + std::to_string(c->quality()) +
+               "}";
     }
     long ts = static_cast<long>(std::time(nullptr));
     std::string line = "{\"ts\":" + std::to_string(ts) +

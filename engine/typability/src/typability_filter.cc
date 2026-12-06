@@ -110,11 +110,13 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
   // 原生候选挤到后面（实测非首选事件里 95% 选的是原生候选）。
   std::vector<an<Candidate>> natives;
   float native_min_q = 1e9f;
+  float native_max_q = -1e9f;
   for (; !translation->exhausted(); translation->Next()) {
     if (auto c = translation->Peek()) {
       natives.push_back(c);
       float q = c->quality();
       if (q < native_min_q) native_min_q = q;
+      if (q > native_max_q) native_max_q = q;
     }
   }
   const bool has_native = !natives.empty();
@@ -132,14 +134,29 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
     if (tab == std::string::npos) continue;
     std::string text = line.substr(0, tab);
     if (text.empty()) continue;
+    // 可选第 3 段：证据级（2.6 融合排序注解，server 打）。
+    // 3=强 kNN（同上文/高频记忆） 2=kNN 1=场景 0/缺省=纯模型。
+    int evidence = 0;
+    size_t tab2 = line.find('\t', tab + 1);
+    if (tab2 != std::string::npos) {
+      evidence = atoi(line.c_str() + tab + 1);
+    }
+    if (text.empty()) continue;
     // 候选只覆盖当前活动段（模型给出的就是这段输入的续写文本），
     // 选它时 Rime 才能正确截断/提交，不会碰前面的已选段。
     auto cand = New<SimpleCandidate>("typability", seg.start, seg.end, text,
                                      "[T]");
-    // A 方案：排在原生候选之后（原生正常排序优先，神经候选作补充）。
-    // 无原生候选时退回固定高位，保证神经候选仍可见。
-    float q = has_native ? (native_min_q - 0.5f - rank * 0.1f)
-                         : (1000.0f - rank);
+    // 融合排序（2.6）：默认仍在原生之后（A 方案，防神经 top-1 猜错挤掉原生）；
+    // 但强 kNN 证据（≥3：同上文/高频记忆）提顶到原生之上——用户历史强记忆
+    // 比词典排序更可信，这是"选出但没排第一"的解药。
+    float q;
+    if (!has_native) {
+      q = 1000.0f - rank;
+    } else if (evidence >= 3) {
+      q = native_max_q + 1.0f - rank * 0.01f;  // 提顶，组内按模型序
+    } else {
+      q = native_min_q - 0.5f - rank * 0.1f;
+    }
     cand->set_quality(q);
     head->Append(cand);
     rank++;
