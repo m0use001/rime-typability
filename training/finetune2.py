@@ -109,6 +109,14 @@ def main():
     ap.add_argument("--gate-prefix", default="",
                     help="门禁基准模型前缀（默认 = _{tag}；nightly 用在线前缀）")
     ap.add_argument("--seed", type=int, default=11)
+    ap.add_argument("--lora", action="store_true",
+                    help="2.3 画像对象化：底座冻结，只训 LoRA 适配器（几 MB）；"
+                         "发布仍合并回全量（ONNX/门禁路径零改动）")
+    ap.add_argument("--base", default="model_max320.pt",
+                    help="--lora 时的冻结底座（默认 master；nightly 的 "
+                         "model_max320_nightly.pt 是滚动产物，LoRA 模式不累积它）")
+    ap.add_argument("--lora-r", type=int, default=8)
+    ap.add_argument("--lora-alpha", type=float, default=16.0)
     ap.add_argument("--dry-run", action="store_true",
                     help="只训+评，不落盘发布（网格实验用）")
     args = ap.parse_args()
@@ -121,11 +129,27 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     v = Vocab2("vocab2.json")
-    ck = torch.load(CKPT.format(tag=args.tag), map_location="cpu",
-                    weights_only=True)
+    ckpt_path = args.base if args.lora else CKPT.format(tag=args.tag)
+    ck = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     cfg = Config(**ck["cfg"])
-    model = Model(cfg).to(device)
+    model = Model(cfg)
     model.load_state_dict(ck["state"])
+    lora_path = f"model_{args.tag}_lora.pt"
+    if args.lora:
+        from lora import apply_lora, load_lora
+        n = apply_lora(model, r=args.lora_r, alpha=args.lora_alpha)
+        n_lora = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        if Path(lora_path).exists():
+            # 适配器演化：昨天的画像接着练（底座=master 不动）
+            prev_lora = torch.load(lora_path, map_location="cpu",
+                                   weights_only=True)
+            load_lora(model, prev_lora["lora"])
+            print(f"LoRA: 底座 {ckpt_path} 冻结，续训画像 {lora_path}",
+                  file=sys.stderr)
+        else:
+            print(f"LoRA: 底座 {ckpt_path} 冻结，新建适配器 "
+                  f"({n} 层, {n_lora} 参数)", file=sys.stderr)
+    model = model.to(device)  # LoRA 注入之后（否则新参数留在 CPU）
     model.train()
 
     user = load_pairs(args.feedback, limit=None) if Path(args.feedback).exists() else []
@@ -159,7 +183,9 @@ def main():
     cls_w[v.pad] = 0.0
     cls_w[v.eos] = 0.5
 
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    opt = torch.optim.AdamW(
+        (p for p in model.parameters() if p.requires_grad),
+        lr=args.lr, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: lr_lambda(s, args.warmup, args.steps))
     aug_rng = np.random.Generator(np.random.PCG64(args.seed + 1))
@@ -208,6 +234,14 @@ def main():
     # 门禁：候选导出 + 干净 holdout 不回退
     if nan_steps:
         print(f"警告：跳过 {nan_steps} 个 NaN 步（坏数据已过滤）", file=sys.stderr)
+    cand_lora = "model_cand_lora.pt"
+    if args.lora:
+        # 画像对象先落一份（几 MB，可分享/回滚/多端同步）；再合并进底座，
+        # 之后的全量保存/导出/门禁与原路径完全一致
+        from lora import merge_lora, lora_state
+        torch.save({"cfg": cfg.__dict__, "lora": lora_state(model),
+                    "r": args.lora_r, "alpha": args.lora_alpha}, cand_lora)
+        merge_lora(model)
     torch.save({"cfg": cfg.__dict__, "state": model.state_dict()}, CAND)
     from export_onnx import main as export_main
     sys.argv = ["export_onnx.py", "--ckpt", CAND, "--prefix", "_cand"]
@@ -258,6 +292,8 @@ def main():
         if Path(CKPT.format(tag=args.tag)).exists():
             shutil.copy(CKPT.format(tag=args.tag), prev)
         shutil.copy(CAND, CKPT.format(tag=args.tag))
+        if args.lora and Path(cand_lora).exists():
+            shutil.copy(cand_lora, lora_path)
         sys.argv = ["export_onnx.py", "--ckpt", CKPT.format(tag=args.tag),
                     "--prefix", f"_{args.tag}"]
         export_main()
