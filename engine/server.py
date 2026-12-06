@@ -79,6 +79,69 @@ def apply_app_prior(cands, app):
     return matched + rest
 
 
+# ---- kNN 用户记忆（ROADMAP 2.2）----
+# knn_store.json 由 nightly 从 feedback select 事件聚合（knn_store.py）：
+# 拼音串 → [{t:历史实选词, n:次数, x:最近左上文尾}]。
+# 同一拼音的历史实选 = 对该输入合法的强记忆；beam 出不出的新词/人名靠它补。
+KNN_PATH = os.path.join(_TRAINING, "data", "knn_store.json")
+_knn_mtime = None
+KNN_STORE = {}
+KNN_SUFFIX = 2      # ctx 公共后缀 ≥2 字 → 强信号（同上文背景）
+KNN_FLOAT_N = 5     # 或历史次数 ≥5 → 强信号
+KNN_EXTRAS_MAX = 3  # beam 外最多补几条（filter 只取前 8 行，给 beam 留位）
+
+
+def load_knn():
+    global _knn_mtime, KNN_STORE
+    try:
+        m = os.path.getmtime(KNN_PATH)
+    except OSError:
+        KNN_STORE, _knn_mtime = {}, None
+        return
+    if m == _knn_mtime:
+        return
+    try:
+        with open(KNN_PATH, encoding="utf-8") as f:
+            KNN_STORE = json.load(f)
+        _knn_mtime = m
+    except (OSError, ValueError):
+        pass  # 半写状态：沿用旧库
+
+
+def _suffix_len(a, b):
+    n = 0
+    for ca, cb in zip(reversed(a), reversed(b)):
+        if ca != cb:
+            break
+        n += 1
+    return n
+
+
+def apply_knn(cands, inp, ctx):
+    """kNN-LM 的工程形态：p = λ·p_model + (1-λ)·p_knn 退化成候选级重排/补充。
+    - 历史 (+强信号) 且已在 beam → 浮到神经列表前部（按次数降序）
+    - 历史词 beam 没出 → 尾部补充（用户打过=对这个拼音合法；这就是
+      「人名/新词当天可用」的通路，不改模型不重训）"""
+    items = KNN_STORE.get(inp)
+    if not items:
+        return cands
+    have = set(cands)
+    floats, extras = [], []
+    for it in items:
+        strong = (_suffix_len(ctx, it.get("x", "")) >= KNN_SUFFIX
+                  or it.get("n", 0) >= KNN_FLOAT_N)
+        if it["t"] in have:
+            if strong:
+                floats.append(it)
+        elif len(extras) < KNN_EXTRAS_MAX:
+            extras.append(it["t"])
+    floats.sort(key=lambda it: -it["n"])
+    out = [it["t"] for it in floats]
+    out += [c for c in cands if c not in {f["t"] for f in floats}]
+    out.extend(extras)
+    return out
+
+
 def load_syllables(path="data/syl_freq.json"):
     """读音节频率表；缺失时退化为 vocab 音节表（等先验）。"""
     global FREQ, SYL_ALLOW, SYL_PREFIX
@@ -219,6 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                 if app:
                     load_profiles()
                     cands = apply_app_prior(cands, app)
+                load_knn()
+                cands = apply_knn(cands, py, ctx)
             else:
                 # 已空格分隔 → 直接用；否则当作原始连续拼音切分
                 if " " in syl_str.strip():
@@ -234,6 +299,9 @@ class Handler(BaseHTTPRequestHandler):
                 if app:
                     load_profiles()
                     cands = apply_app_prior(cands, app)
+                load_knn()
+                key = "".join(ch for ch in syl_str.lower() if "a" <= ch <= "z")
+                cands = apply_knn(cands, key, ctx)
             dt = (time.perf_counter() - t0) * 1000
             print(f"[decode] {dt:5.1f}ms ctx={len(ctx)} in={syl_str!r} "
                   f"app={app!r} -> {cands[:1]}", file=sys.stderr)

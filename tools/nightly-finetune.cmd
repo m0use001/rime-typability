@@ -57,6 +57,9 @@ rem S2: lexicon mining, output to data/ (apply is manual, no user config change)
 rem S2.5: scenario profiles (ROADMAP 2.9) -- per-app word prefs for serving prior.
 rem Reads the same stable snapshot; server.py hot-reloads data/app_profiles.json.
 %REPO%\.venv\Scripts\python.exe %REPO%\training\app_profile.py "%REPO%\training\data\feedback_raw_snapshot.jsonl" --out "%REPO%\training\data\app_profiles.json" >> "%LOGDIR%\nightly.log" 2>&1
+rem S2.6: kNN user memory (ROADMAP 2.2) -- input -> history selections store.
+rem server.py hot-reloads data/knn_store.json the same way.
+%REPO%\.venv\Scripts\python.exe %REPO%\training\knn_store.py "%REPO%\training\data\feedback_raw_snapshot.jsonl" --out "%REPO%\training\data\knn_store.json" >> "%LOGDIR%\nightly.log" 2>&1
 echo === nightly done === >> "%LOGDIR%\nightly.log"
 exit /b 0
 
