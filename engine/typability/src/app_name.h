@@ -44,4 +44,32 @@ inline std::string ForegroundApp() {
   return result;
 }
 
+// 前台窗口标题（场景信号升级：app 只能告诉你"在微信"，
+// 标题告诉你"微信 - 张三"还是"微信 - 工作群"）。
+// 输出 UTF-8、截断到 96 字节（不在 UTF-8 字符中间断）、控制字符后续由 jesc 清洗。
+// 任何失败返回空串。隐私：只写本地 feedback，红线覆盖。
+inline std::string ForegroundWindowTitle() {
+  std::string result;
+  try {
+    HWND hwnd = GetForegroundWindow();
+    if (!hwnd) return result;
+    wchar_t buf[512] = {};
+    int n = GetWindowTextW(hwnd, buf, 512);
+    if (n <= 0) return result;
+    int len = WideCharToMultiByte(CP_UTF8, 0, buf, n, nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return result;
+    result.resize(static_cast<size_t>(len));
+    WideCharToMultiByte(CP_UTF8, 0, buf, n, result.data(), len, nullptr, nullptr);
+    if (result.size() > 96) {
+      result.resize(96);
+      // 回退到 UTF-8 字符边界（丢弃尾部的延续字节）
+      while (!result.empty() && (result.back() & 0xC0) == 0x80) result.pop_back();
+      if (!result.empty() && (result.back() & 0x80)) result.pop_back();
+    }
+  } catch (...) {
+    result.clear();
+  }
+  return result;
+}
+
 }  // namespace typability

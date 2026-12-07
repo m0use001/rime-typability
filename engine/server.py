@@ -278,6 +278,7 @@ class Handler(BaseHTTPRequestHandler):
             syl_str = parts[1] if len(parts) > 1 else ""
             ca = parts[2].strip() if len(parts) > 2 else ""  # 右上下文（v2 可选）
             app = parts[3].strip() if len(parts) > 3 else ""  # 前台 App（2.9 场景先验）
+            title = parts[4].strip() if len(parts) > 4 else ""  # 窗口标题（场景细化）
             # 交互路径：上文截断（v2 建议 64=训练分布上限；48 更快）
             ctx = ctx[-CTX_LEN:]
             if getattr(DEC, "is_v2", False):
@@ -318,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
                 cands = apply_knn(cands, key, ctx)
             dt = (time.perf_counter() - t0) * 1000
             print(f"[decode] {dt:5.1f}ms ctx={len(ctx)} in={syl_str!r} "
-                  f"app={app!r} -> {cands[:1]}", file=sys.stderr)
+                  f"app={app!r} title={title[:24]!r} -> {cands[:1]}", file=sys.stderr)
             kin = py if getattr(DEC, "is_v2", False) else key  # kNN 查表键
             lines = "".join(
                 f"{t}\t{-i}\t{candidate_evidence(t, kin, ctx, app)}\n"

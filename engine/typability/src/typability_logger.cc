@@ -115,6 +115,7 @@ void TypabilityLogger::OnSelect(Context* ctx) {
     long ts = static_cast<long>(std::time(nullptr));
     std::string line = "{\"ts\":" + std::to_string(ts) +
                        ",\"platform\":\"win\",\"app\":\"" + jesc(ForegroundApp()) + "\""
+                       ",\"title\":\"" + jesc(ForegroundWindowTitle()) + "\""
                        ",\"ctx\":\"" + jesc(ctx_text_of(engine_)) +
                        "\",\"input\":\"" + jesc(ctx->input()) +
                        "\",\"cands\":[" + cands +
@@ -134,6 +135,7 @@ void TypabilityLogger::OnCommit(Context* ctx) {
     long ts = static_cast<long>(std::time(nullptr));
     std::string line = "{\"ts\":" + std::to_string(ts) +
                        ",\"platform\":\"win\",\"app\":\"" + jesc(ForegroundApp()) + "\""
+                       ",\"title\":\"" + jesc(ForegroundWindowTitle()) + "\""
                        ",\"ctx\":\"" + jesc(ctx_text_of(engine_)) +
                        "\",\"text\":\"" + jesc(ctx->GetCommitText()) +
                        "\",\"action\":\"commit\"}";
@@ -148,6 +150,7 @@ void TypabilityLogger::OnDelete(Context* ctx) {
     auto selected = ctx->GetSelectedCandidate();
     std::string line = "{\"ts\":" + std::to_string(ts) +
                        ",\"platform\":\"win\",\"app\":\"" + jesc(ForegroundApp()) + "\""
+                       ",\"title\":\"" + jesc(ForegroundWindowTitle()) + "\""
                        ",\"input\":\"" + jesc(ctx->input()) +
                        "\",\"sel_text\":\"" +
                        jesc(selected ? selected->text() : "") +
