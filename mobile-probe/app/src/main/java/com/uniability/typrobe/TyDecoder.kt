@@ -12,7 +12,13 @@ import kotlin.math.roundToInt
  * enc(联合编码) -> dec_init(首 token + cross-KV) -> dec_step(单 token, KV 缓存)。
  * 目的：真机延迟探针——同一套 int8 三件套在手机 CPU 上多快。
  */
-class TyDecoder(private val assets: android.content.res.AssetManager, prefix: String) {
+class TyDecoder(
+    private val assets: android.content.res.AssetManager,
+    prefix: String,
+    threads: Int = 1,
+    useNnapi: Boolean = false,
+    private val noXnnpack: Boolean = false,
+) {
 
     class Vocab2 private constructor(
         val char2id: Map<String, Int>,
@@ -96,12 +102,31 @@ class TyDecoder(private val assets: android.content.res.AssetManager, prefix: St
     }
 
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
-    private fun session(name: String): OrtSession =
-        OrtSession.SessionOptions().apply {
-            // 与桌面 infer_cpu.py 对齐：单线程基线（XNNPACK/多线程留后续对比）
-            setIntraOpNumThreads(1)
+
+    // 构造参数存成属性：session() 是成员函数，需要在初始化顺序上先赋值
+    private val threads: Int = threads
+    private val useNnapi: Boolean = useNnapi
+
+    private fun session(name: String): OrtSession {
+        val opts = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(this@TyDecoder.threads)
             setInterOpNumThreads(1)
-        }.let { env.createSession(assets.open(name).readBytes(), it) }
+            if (this@TyDecoder.useNnapi) {
+                // Android NNAPI：走系统 NPU/DSP 加速（需设备支持，失败会自动回落 CPU）
+                try { addNnapi() } catch (e: Throwable) { /* 回落 */ }
+            }
+            // XNNPACK：ORT Android 默认启用 CPU EP。XNNPACK 的 packed weight 对
+            // batch 维有静态假设，batch=2 可能 fallback 到慢速 kernel——
+            // 用 noXnnpack 组对照验证。
+            if (!this@TyDecoder.noXnnpack) {
+                try { addXnnpack(mapOf()) } catch (e: Throwable) { /* 旧版本无此 API */ }
+            } else {
+                try { addConfigEntry("session.xnnpack.enabled", "0") } catch (e: Throwable) {}
+            }
+            setSessionLogVerbosityLevel(1)
+        }
+        return env.createSession(assets.open(name).readBytes(), opts)
+    }
 
     private val enc: OrtSession = session("onnx_enc$prefix.onnx")
     private val initS: OrtSession = session("onnx_dec_init$prefix.onnx")
@@ -248,5 +273,208 @@ class TyDecoder(private val assets: android.content.res.AssetManager, prefix: St
             row[t] = if (vv > 0) (vv / rep).toFloat() else (vv * rep).toFloat()
         }
         return row
+    }
+
+    // ---------- beam search（照抄 infer_cpu.py DecoderV2.beam，线上口径）----------
+
+    /** KV 张量：[L, B, H, 1, dk] 的 float 数据 + 形状。 */
+    private class Kv(val data: FloatArray, val shape: LongArray) {
+        /** 按 batch 维索引 gather（parent beam -> 子 beam）。 */
+        fun gather(pidx: IntArray): Kv {
+            val l = shape[0].toInt(); val b = shape[1].toInt()
+            val h = shape[2].toInt(); val d = shape[4].toInt()
+            val inner = h * d
+            val out = FloatArray(l * pidx.size * inner)
+            for (li in 0 until l) {
+                for (bi in pidx.indices) {
+                    val src = li * b * inner + pidx[bi] * inner
+                    System.arraycopy(data, src, out, li * pidx.size * inner + bi * inner, inner)
+                }
+            }
+            return Kv(out, longArrayOf(l.toLong(), pidx.size.toLong(), h.toLong(), 1L, d.toLong()))
+        }
+
+        fun repeatBatch(times: Int): Kv {
+            val l = shape[0].toInt(); val b = shape[1].toInt()
+            val h = shape[2].toInt(); val d = shape[4].toInt()
+            val inner = h * d
+            val out = FloatArray(l * b * times * inner)
+            for (li in 0 until l) {
+                for (bi in 0 until b) {
+                    for (t in 0 until times) {
+                        val src = li * b * inner + bi * inner
+                        val dst = li * b * times * inner + (bi * times + t) * inner
+                        System.arraycopy(data, src, out, dst, inner)
+                    }
+                }
+            }
+            return Kv(out, longArrayOf(l.toLong(), (b * times).toLong(), h.toLong(), 1L, d.toLong()))
+        }
+
+        fun toTensor(env: OrtEnvironment): OnnxTensor =
+            OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(data), shape)
+    }
+
+    private fun readKv(t: OnnxTensor): Kv {
+        val f = t.floatBuffer
+        val arr = FloatArray(f.remaining()).also { f.get(it) }
+        return Kv(arr, t.info.shape)
+    }
+
+    private fun logSoftmax(row: FloatArray): DoubleArray {
+        var mx = Float.NEGATIVE_INFINITY
+        for (x in row) if (x > mx) mx = x
+        var sum = 0.0
+        for (x in row) sum += Math.exp((x - mx).toDouble())
+        val lse = Math.log(sum) + mx
+        return DoubleArray(row.size) { row[it].toDouble() - lse }
+    }
+
+    /** top-k 索引（O(V log k) 小顶堆）。
+     *  **不要用 indices.sortedByDescending**——那是 O(V log V) 且装箱 8001 个
+     *  Integer，每步每个 beam 各一次，在手机上就是几十 ms（Python 侧对应的是
+     *  np.argpartition，O(V) 选择算法，不排序）。 */
+    private fun topK(lp: DoubleArray, k: Int): IntArray {
+        val n = lp.size
+        val kk = minOf(k, n)
+        val pq = java.util.PriorityQueue<Int>(kk) { a, b -> java.lang.Double.compare(lp[a], lp[b]) }
+        for (i in 0 until n) {
+            if (pq.size < kk) pq.add(i)
+            else {
+                val cur = pq.peek()
+                if (cur != null && lp[i] > lp[cur]) { pq.poll(); pq.add(i) }
+            }
+        }
+        val out = IntArray(pq.size)
+        var i = 0
+        while (pq.isNotEmpty()) out[i++] = pq.poll()
+        return out
+    }
+
+    private data class Beam(val toks: MutableList<Int>, var score: Double, var pidx: Int)
+
+    /** beam search（对齐 infer_cpu.py 的 DecoderV2.beam：beam=2、length_penalty=0.6、early_stop margin=3.0）。 */
+    fun beam(
+        v: Vocab2, ctx: String, py: String, ca: String = "",
+        estSyl: Int, beamSize: Int = 2, lengthPenalty: Double = 0.6,
+        rep: Double = 1.2, margin: Double = 3.0, maxLen: Int? = null,
+    ): Pair<List<String>, Timings> {
+        val t0 = System.nanoTime()
+        val cap = maxLen ?: (if (estSyl <= 1) 1 else max(2, (1.2 * estSyl).roundToInt()))
+        val (mem, memMask) = encode(v, ctx, py, ca)
+        val tEnc = System.nanoTime()
+
+        // init：首 token + cross-KV
+        var sk: Kv; var sv: Kv; val ck: OnnxTensor; val cv: OnnxTensor
+        var logits: FloatArray
+        initS.run(mapOf<String, OnnxTensor>(
+            "tok" to tensor(longArrayOf(1, 1), longArrayOf(v.bos.toLong())),
+            "memory" to mem, "mem_mask" to memMask,
+        )).use { iOut ->
+            logits = (iOut[0] as OnnxTensor).floatBuffer.let { f ->
+                FloatArray(f.remaining()).also { f.get(it) }
+            }
+            sk = readKv(iOut[1] as OnnxTensor)
+            sv = readKv(iOut[2] as OnnxTensor)
+            ck = copyTensor(iOut[3] as OnnxTensor)
+            cv = copyTensor(iOut[4] as OnnxTensor)
+        }
+        val tFirst = System.nanoTime()
+
+        // 初始 beam：首 token 的 top-k
+        val lp0 = logSoftmax(penalize(logits.copyOf(), listOf(v.bos), rep, false))
+        val order0 = topK(lp0, beamSize)
+        var beams = order0.mapIndexed { i, tok ->
+            Beam(mutableListOf(v.bos, tok), lp0[tok], i)
+        }.toMutableList()
+        sk = sk.repeatBatch(beamSize)
+        sv = sv.repeatBatch(beamSize)
+        var finished = mutableListOf<Pair<MutableList<Int>, Double>>()
+        var pos = 1L
+
+        while (beams.isNotEmpty() && pos < cap) {
+            val activeIdx = beams.indices.filter { beams[it].toks.last() != v.eos }
+            if (activeIdx.isEmpty()) break
+            val pidx = activeIdx.map { beams[it].pidx }.toIntArray()
+            val subSk = sk.gather(pidx)
+            val subSv = sv.gather(pidx)
+            val tokArr = LongArray(activeIdx.size) { beams[activeIdx[it]].toks.last().toLong() }
+            // mem_mask 广播到 active batch
+            val mmShape = memMask.info.shape
+            val mmLen = mmShape[1].toInt()
+            val mmData = LongArray(activeIdx.size * mmLen)
+            memMask.longBuffer.let { b -> val src = LongArray(b.remaining()).also { b.get(it) }; System.arraycopy(src, 0, mmData, 0, mmLen) }
+
+            var newLogits: FloatArray; var skA: Kv; var svA: Kv
+            stepS.run(mapOf<String, OnnxTensor>(
+                "tok" to tensor(longArrayOf(activeIdx.size.toLong(), 1), tokArr),
+                "pos" to tensor(longArrayOf(1), longArrayOf(pos)),
+                "sk" to subSk.toTensor(env), "sv" to subSv.toTensor(env),
+                "ck" to ck, "cv" to cv,
+                "mem_mask" to OnnxTensor.createTensor(env, java.nio.LongBuffer.wrap(mmData),
+                    longArrayOf(activeIdx.size.toLong(), mmLen.toLong())),
+            )).use { out ->
+                newLogits = (out[0] as OnnxTensor).floatBuffer.let { f ->
+                    FloatArray(f.remaining()).also { f.get(it) }
+                }
+                skA = readKv(out[1] as OnnxTensor)
+                svA = readKv(out[2] as OnnxTensor)
+            }
+
+            // 候选扩展
+            data class Cand(val toks: MutableList<Int>, val score: Double, val parent: Int)
+            val cands = mutableListOf<Cand>()
+            activeIdx.forEachIndexed { j, origIdx ->
+                val b = beams[origIdx]
+                val row = penalize(newLogits.copyOfRange(j * newLogits.size / activeIdx.size,
+                    (j + 1) * newLogits.size / activeIdx.size), b.toks, rep, false)
+                val lp = logSoftmax(row)
+                val top = topK(lp, beamSize)
+                for (k in top) {
+                    cands.add(Cand(b.toks.toMutableList().also { it.add(k) }, b.score + lp[k], j))
+                }
+            }
+            for (f in finished) cands.add(Cand(f.first.toMutableList(), f.second, -1))
+            // 长度惩罚排序
+            cands.sortByDescending { it.score / Math.pow(it.toks.size.toDouble(), lengthPenalty) }
+            val kept = cands.take(beamSize)
+            val newBeams = mutableListOf<Beam>()
+            val newFinished = mutableListOf<Pair<MutableList<Int>, Double>>()
+            for (c in kept) {
+                if (c.toks.last() == v.eos) newFinished.add(c.toks to c.score)
+                else newBeams.add(Beam(c.toks, c.score, c.parent))
+            }
+            // early stop（与 python 一致：全部完成且领先幅度足够）
+            if (newFinished.isNotEmpty() && newBeams.isNotEmpty() &&
+                newFinished.all { it.first.last() == v.eos }) {
+                val topF = newFinished.maxOf { it.second }
+                val topA = newBeams.maxOf { it.score }
+                val ln = max(1, newFinished[0].first.size - 1)
+                if ((topF - topA) / ln > margin) {
+                    beams = mutableListOf()
+                    finished = newFinished.toMutableList()
+                    break
+                }
+            }
+            if (newBeams.isNotEmpty()) {
+                val pidxNew = newBeams.map { it.pidx }.toIntArray()
+                sk = skA.gather(pidxNew)
+                sv = svA.gather(pidxNew)
+                beams = newBeams.mapIndexed { i, b -> Beam(b.toks, b.score, i) }.toMutableList()
+            } else {
+                beams = mutableListOf()
+            }
+            finished = newFinished.toMutableList()
+            pos += 1
+        }
+
+        val all = (beams.map { it.toks to it.score } + finished)
+            .sortedByDescending { it.second / Math.pow(it.first.size.toDouble(), lengthPenalty) }
+        val texts = all.map { v.decChars(it.first.drop(1)) }
+        return texts to Timings(
+            encMs = (tEnc - t0) / 1_000_000,
+            firstMs = (tFirst - tEnc) / 1_000_000,
+            totalMs = (System.nanoTime() - t0) / 1_000_000,
+        )
     }
 }

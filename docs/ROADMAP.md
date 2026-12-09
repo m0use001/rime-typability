@@ -122,11 +122,34 @@ neural filter 插在它前面即可。副作用：英文从"裸打"变成"有候
 ### 3.0-D 蒸馏与档位
 Max（在线）→ Flash（手机/受限）标准蒸馏管线；int4 权重（GGUF）进 Flash。
 
-**手机端真机探针已完成（2026-12-09，PLK110 / Android 17 / arm64）**：
-现役 int8 三件套单线程 greedy 热态 **1~6ms**（最坏 8 音节+64 字上文 6ms），远低于 15ms 红线。
-→ **手机端不必等待 3.0-D 才能跑现役模型**；3.0-D 的定位调整为「省内存/省电/更小安装包」而非救延迟。
-工程细节见 `mobile-probe/README.md`（Kotlin 复刻 infer_cpu 逐位对齐桌面输出）。
-待测：beam=2 同机耗时、XNNPACK/多线程、int4 体积收益。
+**手机端真机探针（2026-12-09，PLK110 / Android 17 / arm64，`mobile-probe/`）**：
+- **推理可行**：Kotlin 复刻 infer_cpu 的 DecoderV2，输出与桌面逐位一致（beijing→北京、
+  jisuanjixitongjiagou→计算机系统架构）；greedy 热态 1~7ms
+- **EP 结论**：CPU 单线程最优；NNAPI 慢 3~7 倍（吃不到 NPU 红利）；4 线程长上下文反而更慢；
+  XNNPACK 开关无差别
+- **Flash 档量化无损**（int8 50.3% vs fp32 49.7%），体积 23.5MB vs max320 int8 43MB；
+  但延迟与 max320 相同 → **瓶颈不在模型计算量**
+- ⚠️ 曾误判"beam=2 超红线需等 3.0-D"：真因是 Kotlin 移植用了 `sortedByDescending`
+  （O(V log V)+装箱 8001 Integer）而非 Python 侧的 `np.argpartition`（O(V) 选择）。
+  **教训：移植推理路径必须逐行对照 Python 的复杂度，不能只看结果对不对**
+- 现状定位：**3.0-D 回到"体积/内存/电量"维度**（Flash int8 23.5MB 已够小），
+  延迟不是它的主战场；主战场是宿主集成（见下）
+
+### 3.0-F Android 宿主集成（2026-12-09 立项）
+调研结论（详见 `mobile-probe/README.md` 与调研记录）：
+- **无现成的 rime-lm-ranker Android 移植**；最接近的先例：**CyIME**（ONNX Runtime Android
+  → link 进 rime-static → C++ 里跑 int8 ONNX 重排）、**Xime**（插件内 dlopen 推理库，
+  缺模型时输入法仍能起）、**Youmo IME**（fcitx5 血统，自研引擎+蒸馏整句模型）、
+  **rime-neural**（Lua 薄壳 + Rust 推理核心）
+- **选定路线：fork Trime，走 librime 原生插件路线**（Kotlin 前端 + 静态合并 librime 插件）。
+  理由：Typability 的核心语义（Filter 里重排 Candidate、读 Context/commit_history/composition）
+  是 librime 插件模型的一等公民；fcitx5 addon 层拿不到 Rime 内部语义；
+  Trime 构建链最轻（Gradle+NDK+CMake，无 Nix/prebuilder）
+- **重大简化**：核实我们的插件**只用上游 librime API**（无 RubikZero fork 的
+  `segment_parse`/`surrounding_text`）→ **不需要 fork librime**，只需 fork Trime 加一个插件
+- 必做前置：① 插件内 ORT Android（dlopen `libonnxruntime.so` 放 nativeLibraryDir，缺库可降级）
+  ② 宿主 → Context 的光标前文本通道（Android `getTextBeforeCursor`，需扩 rime_api）
+  ③ 模型资产走 APK assets/SAF 导入，权重与语料按硬规则绝不入库
 
 ### 3.0-E env2vec 连续条件化个性化（2026-12-03 立项，旗舰特性）
 
