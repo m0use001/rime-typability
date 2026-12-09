@@ -61,11 +61,31 @@ adb pull /sdcard/Android/data/com.uniability.typrobe/files/typrobe_result.txt
 - 4 线程在长上下文反而更慢（线程调度 > 收益）→ 保持单线程
 - 关 XNNPACK 无差别（40~55ms vs 30~59ms，噪声内）
 
-### 3. beam=2（线上口径）—— 曾报"超红线"，实为移植 bug
+### 3. beam=2（线上口径）—— 最终：热态 1~13ms，全部进红线，输出与桌面逐位一致 ✅
 
-首轮测得手机 beam2 17~51ms（桌面同模型同算法 1.4~9.1ms，4~6x），
-一度判定"手机端必须等 3.0-D 蒸馏"。**该结论错误**，根因是 Kotlin 移植引入了
-Python 侧没有的性能 bug（见下方"踩坑"第 8 条），修复后需重测。
+中途排掉三个移植 bug 才得到这个数字（每个都造成过误判）：
+
+| 阶段 | 现象 | 根因 |
+|---|---|---|
+| v1 | beam2 17~51ms"超红线" | `sortedByDescending` O(V log V)+装箱 8001 Integer → topK 堆选择 |
+| v2 | 延迟正常但候选错乱（北京→背景） | `memMask.longBuffer` 循环内反复 `get` 耗尽 position → 循环外读一次 |
+| v3 | 8 音节只出 2 字（pos=2 全选 eos） | **KV 真实形状 [L,B,H,T,dk]，T 每步 +1；写死 T=1** → gather 少拷数据+toTensor 形状错 |
+
+最终数据（XNNPACK 开）：
+
+| 用例 | 手机 beam2 热态 | 桌面 beam2 | 输出 |
+|---|---|---|---|
+| 1 音节 | **2ms** | 1.4ms | 尾|你 ✓ 一致 |
+| 2 音节 | **3ms** | 3.0ms | 北京|背景 ✓ 一致 |
+| 4 音节 | **6ms** | 5.6ms | 绝四定|觉斯丁 ✓ 逐位一致 |
+| 6 音节+64 字上文 | **10ms** | 8.3ms | — |
+| 8 音节 | **13ms** | 9.1ms | 计算机系统架构|机算机系统架构 ✓ 逐位一致 |
+
+Flash int8 beam2：1~13ms，同进红线（质量略低，候选如"决斯丁"）。
+
+**判定：≤15ms，线上口径直接可行**——手机端不必等 3.0-D 蒸馏；3.0-D 回到体积/电量维度。
+教训（最重要的复用价值）：**移植推理路径必须逐行对照 Python 的张量形状与复杂度，
+"输出前两步对"不等于"对"——KV 状态类的 bug 从第二步起才显形。**
 
 ### 4. Flash 档（11.5M 参数，max320 是 22.4M）
 
@@ -90,9 +110,12 @@ Python 侧没有的性能 bug（见下方"踩坑"第 8 条），修复后需重�
 7. **ORT profiling 在这台设备上会卡住**，别在交互式探针里用。
 8. **⚠️ top-k 必须用 O(V log k) 选择算法**：`indices.sortedByDescending { lp[it] }` 是
    O(V log V) **且装箱 8001 个 Integer**，每步每 beam 各一次 → 手机上多出 30ms/次调用。
-   Python 侧对应 `np.argpartition`（O(V) 选择，不排序）。**这是"手机 beam2 超红线"
-   误判的真正根因**——不是 ORT、不是量化、不是 XNNPACK、不是模型大小。
-   修法：`PriorityQueue` 小顶堆（见 `topK()`）。
+   Python 侧对应 `np.argpartition`（O(V) 选择，不排序）。修法：`PriorityQueue` 小顶堆（见 `topK()`）。
+9. **⚠️ KV 张量形状是 [L, B, H, T, dk]，T 每步 +1**：不要假设第 4 维是 1。
+   写死 1 会让 gather/repeat 少拷数据、toTensor 声明错形状——第一步恰好对，
+   **第二步起解码全错**（模型直接全选 eos）。用 `t.info.shape` 全维保留。
+10. **Buffer 只能读一次**：`tensor.floatBuffer/longBuffer.get(arr)` 会耗尽 position；
+    跨步复用的数据循环外读一次缓存成数组（mem_mask 曾因此第二步起全零）。
 
 
 ## 隐私

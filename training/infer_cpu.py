@@ -314,6 +314,11 @@ class DecoderV2:
             logits, sk_a, sv_a = self.step.run(None, {
                 "tok": tok, "pos": np.array([pos], dtype=np.int64),
                 "sk": sub_sk, "sv": sub_sv, "ck": ck, "cv": cv, "mem_mask": mm})
+            import os, sys as _sys
+            if os.environ.get("TYBEAM_DEBUG"):
+                print(f"  step pos={pos} aidx={aidx} pidx={pidx} tok={tok.flatten().tolist()} "
+                      f"sk_a {sk_a.shape} sum={float(sk_a.sum()):.4f} sv_sum={float(sv_a.sum()):.4f}",
+                      file=_sys.stderr)
             cands = []
             for j, (_, b) in enumerate(active):
                 toks, score, _ = b

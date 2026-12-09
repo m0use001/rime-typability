@@ -277,13 +277,19 @@ class TyDecoder(
 
     // ---------- beam search（照抄 infer_cpu.py DecoderV2.beam，线上口径）----------
 
-    /** KV 张量：[L, B, H, 1, dk] 的 float 数据 + 形状。 */
+    /** KV 张量：真实形状 [L, B, H, T, dk]——T 是已累积的时间步（每步 +1），**不能假设为 1**。
+     *  （桌面 debug 实测 max320: (6,2,8,2,40)→(6,2,8,7,40)；假设 T=1 会导致
+     *  gather/repeat 少拷数据 + toTensor 声明错形状，第二步起解码全错。） */
     private class Kv(val data: FloatArray, val shape: LongArray) {
+        private val l = shape[0].toInt()
+        private val b = shape[1].toInt()
+        private val h = shape[2].toInt()
+        private val t = shape[3].toInt()
+        private val dk = shape[4].toInt()
+        private val inner = h * t * dk   // 每 (L,B) 单元的连续块大小，含 T 维
+
         /** 按 batch 维索引 gather（parent beam -> 子 beam）。 */
         fun gather(pidx: IntArray): Kv {
-            val l = shape[0].toInt(); val b = shape[1].toInt()
-            val h = shape[2].toInt(); val d = shape[4].toInt()
-            val inner = h * d
             val out = FloatArray(l * pidx.size * inner)
             for (li in 0 until l) {
                 for (bi in pidx.indices) {
@@ -291,24 +297,21 @@ class TyDecoder(
                     System.arraycopy(data, src, out, li * pidx.size * inner + bi * inner, inner)
                 }
             }
-            return Kv(out, longArrayOf(l.toLong(), pidx.size.toLong(), h.toLong(), 1L, d.toLong()))
+            return Kv(out, longArrayOf(l.toLong(), pidx.size.toLong(), h.toLong(), t.toLong(), dk.toLong()))
         }
 
         fun repeatBatch(times: Int): Kv {
-            val l = shape[0].toInt(); val b = shape[1].toInt()
-            val h = shape[2].toInt(); val d = shape[4].toInt()
-            val inner = h * d
             val out = FloatArray(l * b * times * inner)
             for (li in 0 until l) {
                 for (bi in 0 until b) {
-                    for (t in 0 until times) {
+                    for (k in 0 until times) {
                         val src = li * b * inner + bi * inner
-                        val dst = li * b * times * inner + (bi * times + t) * inner
+                        val dst = li * b * times * inner + (bi * times + k) * inner
                         System.arraycopy(data, src, out, dst, inner)
                     }
                 }
             }
-            return Kv(out, longArrayOf(l.toLong(), (b * times).toLong(), h.toLong(), 1L, d.toLong()))
+            return Kv(out, longArrayOf(l.toLong(), (b * times).toLong(), h.toLong(), t.toLong(), dk.toLong()))
         }
 
         fun toTensor(env: OrtEnvironment): OnnxTensor =
@@ -358,6 +361,7 @@ class TyDecoder(
         v: Vocab2, ctx: String, py: String, ca: String = "",
         estSyl: Int, beamSize: Int = 2, lengthPenalty: Double = 0.6,
         rep: Double = 1.2, margin: Double = 3.0, maxLen: Int? = null,
+        debug: Boolean = false,
     ): Pair<List<String>, Timings> {
         val t0 = System.nanoTime()
         val cap = maxLen ?: (if (estSyl <= 1) 1 else max(2, (1.2 * estSyl).roundToInt()))
@@ -392,6 +396,15 @@ class TyDecoder(
         var finished = mutableListOf<Pair<MutableList<Int>, Double>>()
         var pos = 1L
 
+        // mem_mask 数据只读一次（longBuffer.get 会耗尽 position，
+        // 循环内反复读会从第二步起变成全零 → 注意力掩码错乱，beam 候选就错了）
+        val mmLen = memMask.info.shape[1].toInt()
+        val mmRow = LongArray(mmLen).also { dst ->
+            val b = memMask.longBuffer
+            b.get(dst)
+            b.rewind()
+        }
+
         while (beams.isNotEmpty() && pos < cap) {
             val activeIdx = beams.indices.filter { beams[it].toks.last() != v.eos }
             if (activeIdx.isEmpty()) break
@@ -399,11 +412,9 @@ class TyDecoder(
             val subSk = sk.gather(pidx)
             val subSv = sv.gather(pidx)
             val tokArr = LongArray(activeIdx.size) { beams[activeIdx[it]].toks.last().toLong() }
-            // mem_mask 广播到 active batch
-            val mmShape = memMask.info.shape
-            val mmLen = mmShape[1].toInt()
+            // mem_mask 广播到 active batch（从缓存行复制）
             val mmData = LongArray(activeIdx.size * mmLen)
-            memMask.longBuffer.let { b -> val src = LongArray(b.remaining()).also { b.get(it) }; System.arraycopy(src, 0, mmData, 0, mmLen) }
+            for (r in 0 until activeIdx.size) System.arraycopy(mmRow, 0, mmData, r * mmLen, mmLen)
 
             var newLogits: FloatArray; var skA: Kv; var svA: Kv
             stepS.run(mapOf<String, OnnxTensor>(
@@ -427,7 +438,7 @@ class TyDecoder(
             activeIdx.forEachIndexed { j, origIdx ->
                 val b = beams[origIdx]
                 val row = penalize(newLogits.copyOfRange(j * newLogits.size / activeIdx.size,
-                    (j + 1) * newLogits.size / activeIdx.size), b.toks, rep, false)
+                    (j + 1) * newLogits.size / activeIdx.size), b.toks, rep, estSyl <= 1)
                 val lp = logSoftmax(row)
                 val top = topK(lp, beamSize)
                 for (k in top) {
@@ -466,6 +477,11 @@ class TyDecoder(
             }
             finished = newFinished.toMutableList()
             pos += 1
+            if (debug) {
+                android.util.Log.i("TyProbe", "step $pos: beams=" +
+                    beams.joinToString { "[${v.decChars(it.toks.drop(1))}]=%.3f/p${it.pidx}".format(it.score) } +
+                    " fin=" + finished.joinToString { "[${v.decChars(it.first.drop(1))}]=%.3f".format(it.second) })
+            }
         }
 
         val all = (beams.map { it.toks to it.score } + finished)

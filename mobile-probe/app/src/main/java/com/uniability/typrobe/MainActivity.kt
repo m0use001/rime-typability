@@ -111,6 +111,8 @@ class MainActivity : Activity() {
                     p(String.format("%-12s beam2 cold=%3dms hot=%3dms  out=%s",
                         c.name, cold.totalMs, sum / 3, outs.joinToString(" | ")))
                 }
+                // 8syl 跑一次带 debug 的，对照定位 beam 分叉
+                dec.beam(v, "", "jisuanjixitongjiagou", estSyl = 6, debug = true)
             }
             p("")
             p("=== done in ${System.currentTimeMillis() - t0}ms ===")

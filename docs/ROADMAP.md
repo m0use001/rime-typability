@@ -129,11 +129,13 @@ Max（在线）→ Flash（手机/受限）标准蒸馏管线；int4 权重（GG
   XNNPACK 开关无差别
 - **Flash 档量化无损**（int8 50.3% vs fp32 49.7%），体积 23.5MB vs max320 int8 43MB；
   但延迟与 max320 相同 → **瓶颈不在模型计算量**
-- ⚠️ 曾误判"beam=2 超红线需等 3.0-D"：真因是 Kotlin 移植用了 `sortedByDescending`
-  （O(V log V)+装箱 8001 Integer）而非 Python 侧的 `np.argpartition`（O(V) 选择）。
-  **教训：移植推理路径必须逐行对照 Python 的复杂度，不能只看结果对不对**
-- 现状定位：**3.0-D 回到"体积/内存/电量"维度**（Flash int8 23.5MB 已够小），
-  延迟不是它的主战场；主战场是宿主集成（见下）
+- ⚠️ 曾误判"beam=2 超红线需等 3.0-D"：排查出**三个 Kotlin 移植 bug**——① `sortedByDescending`
+  （O(V log V)+装箱）vs Python `np.argpartition`；② mem_mask buffer 循环内耗尽；
+  ③ **KV 形状 [L,B,H,T,dk] 的 T 维写死为 1**（第一步恰好对、第二步起全错）。
+  三修后 **beam=2 热态 1~13ms 全进 15ms 红线，输出与桌面逐位一致**
+  **教训：移植推理路径必须逐行对照 Python 的张量形状与复杂度；KV 状态类 bug 第二步才显形**
+- 现状定位：**手机端线上口径直接可行，不等 3.0-D**；3.0-D 回到"体积/内存/电量"维度
+  （Flash int8 23.5MB 已够小）；主战场是宿主集成（见 3.0-F）
 
 ### 3.0-F Android 宿主集成（2026-12-09 立项）
 调研结论（详见 `mobile-probe/README.md` 与调研记录）：
