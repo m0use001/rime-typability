@@ -59,3 +59,7 @@ engine/personalization_paused
 
 # L1 发行版打包产物（不入库）
 release/
+
+# mobile probe (local build artifacts)
+mobile-probe/local.properties
+mobile-probe/.gradle/
