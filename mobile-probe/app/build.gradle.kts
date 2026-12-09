@@ -30,5 +30,7 @@ android {
 }
 
 dependencies {
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // 1.22+ 起官方 .so 做 16KB 页对齐（Android 15+ 硬要求）；
+    // 1.20.0 未对齐会在 Android 15+ 弹兼容性警告
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 }

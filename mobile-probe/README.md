@@ -59,8 +59,11 @@ adb pull /sdcard/Android/data/com.uniability.typrobe/files/typrobe_result.txt
   `OnnxJavaType`（FLOAT/INT64）；`Result.use{}` 关闭会释放持有张量，跨步复用的 sk/sv 必须拷贝。
 - **vocab2.json**：拼音字母走 `letter2id`（1..26），**不是** char2id；解析器别用 Android 正则
   （ICU 对 `\\s` 转义报 Syntax error），手写状态机最稳。
-- **16KB 对齐警告**：onnxruntime-android 1.20.0 的 .so 未做 16KB 页对齐，Android 15+ 会弹
-  兼容性提示（可忽略；正式分发时换 1.22+ 或自己重编）。
+- **16KB 对齐（已解决 2026-12-09）**：onnxruntime-android **1.20.0** 的 .so 未做 16KB 页对齐，
+  Android 15+ 会弹兼容性警告。升到 **1.32.0** 后 LOAD 段对齐为 `0x4000`（16384=16KB），
+  弹窗消失、实测数据一致（1~6ms 不变）。**发布必须用 ≥1.22 的 ORT**。
+  > 注意：设备页大小是 4KB（`getconf PAGE_SIZE`=4096）时 1.20 也能跑，弹窗只是警告；
+  > 但 16KB 页设备（Pixel 8+、部分新机）上 1.20 会直接崩，所以对齐是硬要求。
 
 ## 隐私
 
