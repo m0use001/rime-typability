@@ -23,6 +23,7 @@
 
 #include <dlfcn.h>
 #include <rime_api.h>
+#include <rime/logging.h>  // LOG(ERROR)：librime 内置 glog 兼容层（无 rime/log.h）
 
 #include "ort/onnxruntime_cxx_api.h"
 
@@ -278,7 +279,7 @@ Kv read_kv(const Ort::Value& t) {
 
 }  // namespace
 
-bool android_decode(const std::string& req, std::string* resp) {
+bool android_decode_impl(const std::string& req, std::string* resp) {
   std::lock_guard<std::mutex> lk(g_mu);
   if (!ensure_loaded()) return false;
 
@@ -341,12 +342,13 @@ bool android_decode(const std::string& req, std::string* resp) {
   for (size_t i = 0; i < letters.size(); ++i) char_ids.push_back(0);
   for (size_t i = 0; i < cb.size(); ++i) syl_tok.push_back(0);
   for (int64_t id : letters) syl_tok.push_back(id);
-  std::vector<int64_t> seq_shape = {(int64_t)char_ids.size()};
+  // rank 2 [1, seq]：模型带 batch 维，传 rank 1 会 Ort::Exception（SIGABRT 闪退）
+  std::vector<int64_t> seq_shape = {1, (int64_t)char_ids.size()};
 
   Ort::Value char_v = Ort::Value::CreateTensor<int64_t>(
-      meminfo, char_ids.data(), char_ids.size(), seq_shape.data(), 1);
+      meminfo, char_ids.data(), char_ids.size(), seq_shape.data(), 2);
   Ort::Value syl_v = Ort::Value::CreateTensor<int64_t>(
-      meminfo, syl_tok.data(), syl_tok.size(), seq_shape.data(), 1);
+      meminfo, syl_tok.data(), syl_tok.size(), seq_shape.data(), 2);
 
   const char* enc_in[] = {"char_ids", "syl_tok"};
   const char* enc_out[] = {"memory", "mem_mask"};
@@ -567,6 +569,19 @@ bool android_decode(const std::string& req, std::string* resp) {
     if (++rank >= 8) break;
   }
   return true;
+}
+
+bool android_decode(const std::string& req, std::string* resp) {
+  try {
+    return android_decode_impl(req, resp);
+  } catch (const Ort::Exception& e) {
+    // 推理失败回落原生候选，绝不能炸掉 IME 进程（SIGABRT 会让键盘整个闪退）
+    LOG(ERROR) << "[typability] android decode Ort::Exception: " << e.what();
+    return false;
+  } catch (const std::exception& e) {
+    LOG(ERROR) << "[typability] android decode: " << e.what();
+    return false;
+  }
 }
 
 }  // namespace typability
