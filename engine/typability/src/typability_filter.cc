@@ -140,7 +140,9 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
     int evidence = 0;
     size_t tab2 = line.find('\t', tab + 1);
     if (tab2 != std::string::npos) {
-      evidence = atoi(line.c_str() + tab + 1);
+      // 读第 3 段（evidence），不是第 2 段（-rank）——原先读 tab+1 会把
+      // rank 当证据级，evidence 恒 ≤0，2.6 的强 kNN 提顶从未生效过。
+      evidence = atoi(line.c_str() + tab2 + 1);
     }
     if (text.empty()) continue;
     // 候选只覆盖当前活动段（模型给出的就是这段输入的续写文本），

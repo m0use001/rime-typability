@@ -63,3 +63,9 @@ release/
 # mobile probe (local build artifacts)
 mobile-probe/local.properties
 mobile-probe/.gradle/
+
+# Trime fork（独立 git 仓库，不入 Typability 主仓）
+trime/
+
+# vendored ORT Android 二进制（~145MB，不入库；构建前用 tools/fetch-ort-android.ps1 拉取）
+engine/typability/src/ort/

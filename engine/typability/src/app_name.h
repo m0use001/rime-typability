@@ -5,6 +5,15 @@
 
 #include <string>
 
+#ifdef __ANDROID__
+// Android：前台 App 采集留阶段 2（getRunningAppProcesses 需 JNI 回调）。
+// 先 stub 返回空串——filter/logger 静默降级，场景先验暂不生效，不拖慢输入。
+namespace typability {
+inline std::string ForegroundApp() { return ""; }
+inline std::string ForegroundWindowTitle() { return ""; }
+}  // namespace typability
+#else
+
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -73,3 +82,4 @@ inline std::string ForegroundWindowTitle() {
 }
 
 }  // namespace typability
+#endif  // __ANDROID__

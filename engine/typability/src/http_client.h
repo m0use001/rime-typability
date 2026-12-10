@@ -7,6 +7,20 @@
 #pragma once
 
 #include <string>
+
+#ifdef __ANDROID__
+// Android：无 sidecar，进程内 ORT 直推（inference_android.cc）。
+// 签名与 HTTP 版一致：失败返回 false → filter 走原生候选兜底。
+#include "inference_android.h"
+namespace typability {
+inline bool http_decode(const std::string& host, int port,
+                        const std::string& body, int timeout_ms,
+                        std::string* out) {
+  (void)host; (void)port; (void)timeout_ms;
+  return android_decode(body, out);
+}
+}  // namespace typability
+#else
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
@@ -106,3 +120,4 @@ inline bool http_decode(const std::string& host, int port,
 }
 
 }  // namespace typability
+#endif  // __ANDROID__

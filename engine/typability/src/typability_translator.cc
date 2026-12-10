@@ -32,7 +32,8 @@ an<rime::Translation> TypabilityTranslator::Query(const std::string& input,
                                                   const rime::Segment& segment) {
   if (input.empty()) return nullptr;
 
-  std::string ctx = build_ctx(engine());
+  // engine_（protected 成员）双端可用；上游新版 librime 删了 engine() 访问器
+  std::string ctx = build_ctx(engine_);
   std::string key = ctx + "|" + input;
 
   auto it = cache_.find(key);

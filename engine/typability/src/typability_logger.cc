@@ -14,7 +14,12 @@
 
 #include "app_name.h"
 
-#include <direct.h>
+#ifdef _WIN32
+#include <direct.h>   // _mkdir
+#else
+#include <sys/stat.h> // mkdir(mode)
+#include <rime_api.h> // get_user_data_dir_s（Android 路径）
+#endif
 #include <ctime>
 
 namespace typability {
@@ -53,11 +58,21 @@ TypabilityLogger::TypabilityLogger(const Ticket& ticket) : Filter(ticket) {
 
 bool TypabilityLogger::EnsureOpen() {
   if (log_.is_open()) return true;
+#ifdef __ANDROID__
+  // Android：日志写 rime 用户目录（与模型同级），POSIX mkdir
+  const RimeApi* rime = rime_get_api();
+  const char* udd = (rime && rime->get_user_data_dir) ? rime->get_user_data_dir() : nullptr;
+  if (!udd) return false;
+  std::string dir = std::string(udd) + "/typability";
+  mkdir(dir.c_str(), 0777);  // 已存在则失败，忽略
+  std::string path = dir + "/feedback.jsonl";
+#else
   const char* appdata = std::getenv("APPDATA");
   if (!appdata) return false;
   std::string dir = std::string(appdata) + "\\Rime\\typability";
   _mkdir(dir.c_str());  // 已存在则忽略
   std::string path = dir + "\\feedback.jsonl";
+#endif
   log_.open(path, std::ios::app);
   if (!log_.is_open()) {
     LOG(WARNING) << "[typability] logger cannot open " << path;
