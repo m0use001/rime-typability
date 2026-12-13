@@ -6,15 +6,25 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
-import android.widget.LinearLayout
-import java.io.File
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import com.uniability.typability.ui.KeyboardPanel
+import com.uniability.typability.ui.TypabilityKeyboardTheme
 
-class TyInputMethodService : InputMethodService(),
-    KeyboardView.Listener, CandidateBar.Listener {
+/**
+ * IME 服务：桥接 librime（native）与 Compose 键盘层。
+ * 状态只有四个：preedit / candidates / ascii / symbols。
+ */
+class TyInputMethodService : InputMethodService() {
 
-    private lateinit var keyboard: KeyboardView
-    private lateinit var bar: CandidateBar
-    private var ascii = false
+    // Compose 侧状态
+    private var preedit by mutableStateOf("")
+    private var candidates by mutableStateOf(emptyList<String>())
+    private var ascii by mutableStateOf(false)
+    private var symbols by mutableStateOf(false)
+    private var composeView: ComposeView? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -29,88 +39,70 @@ class TyInputMethodService : InputMethodService(),
     }
 
     override fun onCreateInputView(): View {
-        val density = resources.displayMetrics.density
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFFF2F3F5.toInt())
-        }
-        bar = CandidateBar(this, this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, (48 * density).toInt()
+        val view = ComposeView(this).apply {
+            setViewCompositionStrategy(
+                androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
             )
         }
-        keyboard = KeyboardView(this, this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, (250 * density).toInt()
-            )
+        composeView = view
+        view.setContent {
+            TypabilityKeyboardTheme(dark = isNightMode()) {
+                KeyboardPanel(
+                    preedit = preedit,
+                    candidates = candidates,
+                    ascii = ascii,
+                    shiftOn = false,
+                    symbols = symbols,
+                    onKey = { ch, shift ->
+                        val keysym = if (ch in 'a'..'z') ch.code else ch.code
+                        apply(Rime.processKey(keysym, if (shift) 1 else 0))
+                    },
+                    onSymbol = { s ->
+                        apply(Rime.processKey(s.first().code, 0))
+                    },
+                    onBackspace = {
+                        val st = Rime.deleteBack()
+                        if (!st.consumed) currentInputConnection?.deleteSurroundingText(1, 0)
+                        else apply(st)
+                    },
+                    onEnter = {
+                        val st = Rime.processKey(0xFF0D, 0)
+                        if (!st.consumed) {
+                            currentInputConnection?.let { ic ->
+                                ic.sendKeyEvent(
+                                    KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)
+                                )
+                                ic.sendKeyEvent(
+                                    KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER)
+                                )
+                            }
+                        } else apply(st)
+                    },
+                    onSpace = {
+                        val st = Rime.processKey(0x20, 0)
+                        if (!st.consumed) {
+                            if (st.candidates.isNotEmpty()) apply(Rime.select(0))
+                            else currentInputConnection?.commitText(" ", 1)
+                        } else apply(st)
+                    },
+                    onToggleAscii = {
+                        ascii = !ascii
+                        Rime.setOption("ascii_mode", ascii)
+                        apply(Rime.clear())
+                    },
+                    onToggleSymbols = { symbols = !symbols },
+                    onSelectCandidate = { apply(Rime.select(it)) },
+                    onPageCandidates = { apply(Rime.changePage(it)) },
+                )
+            }
         }
-        root.addView(bar)
-        root.addView(keyboard)
-        return root
+        return view
     }
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        // 系统可能在 onCreateInputView 之前调 onStartInput——此时 UI 还没建
-        if (!this::bar.isInitialized || !this::keyboard.isInitialized) return
-        if (!restarting) render(Rime.clear())
+        if (!restarting) apply(Rime.clear())
     }
-
-    // ---------- KeyboardView.Listener ----------
-
-    override fun onKey(keysym: Int, shift: Boolean) {
-        val st = Rime.processKey(keysym, if (shift) 1 else 0)
-        apply(st)
-    }
-
-    override fun onSpace() {
-        val st = Rime.processKey(0x20, 0)
-        if (!st.consumed) {
-            if (st.candidates.isNotEmpty()) apply(Rime.select(0))
-            else currentInputConnection?.commitText(" ", 1)
-        } else apply(st)
-    }
-
-    override fun onEnter() {
-        val st = Rime.processKey(0xFF0D, 0)
-        if (!st.consumed) {
-            currentInputConnection?.let { ic ->
-                // 无组合：执行 App 的动作（搜索/发送/换行）
-                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-            }
-        } else apply(st)
-    }
-
-    override fun onBackspace() {
-        val st = Rime.deleteBack()
-        if (!st.consumed) {
-            currentInputConnection?.deleteSurroundingText(1, 0)
-        } else apply(st)
-    }
-
-    override fun onToggleMode() {
-        ascii = !ascii
-        Rime.setOption("ascii_mode", ascii)
-        keyboard.setAscii(ascii)
-        render(Rime.clear())
-    }
-
-    override fun onPage(symbols: Boolean) { /* 纯 UI 切页，rime 无感 */ }
-
-    // ---------- CandidateBar.Listener ----------
-
-    override fun onSelect(index: Int) {
-        apply(Rime.select(index))
-    }
-
-    override fun onCandidatePage(backward: Boolean) {
-        apply(Rime.changePage(backward))
-    }
-
-    // ---------- 硬件键盘 ----------
-
-    override fun onEvaluateFullscreenMode() = false
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val ic: InputConnection? = currentInputConnection
@@ -129,16 +121,16 @@ class TyInputMethodService : InputMethodService(),
         return super.onKeyDown(keyCode, event)
     }
 
-    // ---------- 状态渲染 ----------
-
     private fun apply(st: Rime.State) {
         st.commit?.let { currentInputConnection?.commitText(it, 1) }
-        render(st)
+        preedit = st.preedit
+        candidates = st.candidates
+        ascii = st.ascii
     }
 
-    private fun render(st: Rime.State) {
-        bar.update(st.preedit, st.candidates)
-        ascii = st.ascii
-        keyboard.setAscii(ascii)
+    private fun isNightMode(): Boolean {
+        val mode = resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 }

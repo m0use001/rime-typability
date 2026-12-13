@@ -1,0 +1,104 @@
+package com.uniability.typability.ui
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * Typability 键盘主题（M3 Expressive 口径）。
+ *
+ * 决策顺序遵循 m3e-craft：先色板与 roles → shape 档位 → type 层级 → motion 档位。
+ * 禁止字面量圆角/毫秒：圆角全走 ShapeTokens，动画全走 MotionTokens。
+ *
+ * 视觉对标 Gboard：浅灰键盘底 + 白色键帽 + 低饱和容器 + 单一蓝色强调；
+ * M3E 的表达性体现在大圆角容器、按下态 spring、药丸候选。
+ */
+object T {
+    // ---- 色板（source → roles）----
+    val Primary = Color(0xFF2D6CDF)
+    val OnPrimary = Color(0xFFFFFFFF)
+    val PrimaryContainer = Color(0xFFDCE6FF)
+    val OnPrimaryContainer = Color(0xFF0B2A63)
+
+    // 浅色：键盘底 surfaceContainer、键帽 surface、候选容器 surfaceContainerLow
+    val LightKeyboard = Color(0xFFEDEFF2)
+    val LightKey = Color(0xFFFFFFFF)
+    val LightKeyFunc = Color(0xFFDDE1E6)
+    val LightCandidate = Color(0xFFF7F8FA)
+    val LightOnSurface = Color(0xFF1A1C1E)
+    val LightOnSurfaceVariant = Color(0xFF5A6070)
+
+    // 暗色：整套走 dark scheme，不做「换黑底」
+    val DarkKeyboard = Color(0xFF121417)
+    val DarkKey = Color(0xFF2A2E34)
+    val DarkKeyFunc = Color(0xFF1D2025)
+    val DarkCandidate = Color(0xFF17191D)
+    val DarkOnSurface = Color(0xFFE3E5E8)
+    val DarkOnSurfaceVariant = Color(0xFF9AA0A8)
+
+    // ---- shape 档位（S1 十档标尺的语义归档）----
+    val ShapeKey = RoundedCornerShape(10.dp)        // 键帽：small
+    val ShapeKeyLarge = RoundedCornerShape(14.dp)   // 空格/回车：medium
+    val ShapeCandidate = RoundedCornerShape(24.dp)  // 候选容器：large
+    val ShapePill = RoundedCornerShape(50)          // 药丸候选：full
+
+    // ---- type 层级（T 档位）----
+    val TypeCandidateFirst = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+    val TypeCandidate = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Normal)
+    val TypePreedit = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium)
+    val TypeKey = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Medium)
+    val TypeKeySmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+}
+
+/** 键盘专用色板：随系统深浅色切换。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun keyboardColorScheme(dark: Boolean) = if (dark) {
+    darkColorScheme(
+        primary = T.Primary,
+        onPrimary = T.OnPrimary,
+        primaryContainer = Color(0xFF24437F),
+        onPrimaryContainer = Color(0xFFD7E3FF),
+        surface = T.DarkKey,
+        onSurface = T.DarkOnSurface,
+        surfaceVariant = T.DarkKeyFunc,
+        onSurfaceVariant = T.DarkOnSurfaceVariant,
+        surfaceContainer = T.DarkKeyboard,
+        surfaceContainerLow = T.DarkCandidate,
+        surfaceContainerHighest = T.DarkKeyFunc,
+        background = T.DarkKeyboard,
+    )
+} else {
+    lightColorScheme(
+        primary = T.Primary,
+        onPrimary = T.OnPrimary,
+        primaryContainer = T.PrimaryContainer,
+        onPrimaryContainer = T.OnPrimaryContainer,
+        surface = T.LightKey,
+        onSurface = T.LightOnSurface,
+        surfaceVariant = T.LightKeyFunc,
+        onSurfaceVariant = T.LightOnSurfaceVariant,
+        surfaceContainer = T.LightKeyboard,
+        surfaceContainerLow = T.LightCandidate,
+        surfaceContainerHighest = T.LightKeyFunc,
+        background = T.LightKeyboard,
+    )
+}
+
+/** 键盘专用 MaterialTheme（不污染宿主 App 主题）。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun TypabilityKeyboardTheme(dark: Boolean, content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = keyboardColorScheme(dark),
+        content = content,
+    )
+}

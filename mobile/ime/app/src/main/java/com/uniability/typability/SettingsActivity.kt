@@ -5,89 +5,113 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
-import android.view.Gravity
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.uniability.typability.ui.TypabilityKeyboardTheme
 
 /**
- * 只有一个屏幕：两步启用引导 + 维护动作。没有方案列表、没有键盘样式、
- * 没有候选窗口——那些是 Trime 壳的历史包袱，自研宿主不需要。
+ * 设置页：只有一个屏幕。没有方案列表、没有键盘样式、没有候选窗口——
+ * 那些是 Trime 壳的历史包袱，自研宿主不需要。
  */
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-
-        root.addView(TextView(this).apply {
-            text = "Typability"
-            textSize = 28f
-            setTextColor(0xFF1F2328.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, dp(24), 0, dp(4))
-        })
-        root.addView(TextView(this).apply {
-            text = "读上下文的神经拼音输入法"
-            textSize = 14f
-            setTextColor(0xFF57606A.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(28))
-        })
-
-        root.addView(Button(this).apply {
-            text = "① 启用输入法"
-            isAllCaps = false
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-            }
-        })
-        root.addView(Button(this).apply {
-            text = "② 选择为默认输入法"
-            isAllCaps = false
-            setOnClickListener {
-                runCatching {
-                    (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                        .showInputMethodPicker()
+        setContent {
+            TypabilityKeyboardTheme(dark = isNight()) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SettingsScreen(
+                        onEnable = {
+                            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                        },
+                        onPick = {
+                            runCatching {
+                                (getSystemService(Context.INPUT_METHOD_SERVICE)
+                                    as InputMethodManager).showInputMethodPicker()
+                            }
+                        },
+                        onSync = { Thread { Rime.sync() }.start() },
+                        onRedeploy = {
+                            getSharedPreferences("ty", MODE_PRIVATE).edit()
+                                .putBoolean("deployed", false).apply()
+                            Rime.deploy()
+                        },
+                    )
                 }
             }
-        })
-        // 打字测试框：聚焦它必然绑定默认 IME，方便不依赖第三方 App 的自测
-        root.addView(android.widget.EditText(this).apply {
-            hint = "点这里打字测试（beijing → 北京）"
-            textSize = 16f
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setBackgroundColor(0xFFFFFFFF.toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(24) }
-        })
+        }
+    }
 
-        root.addView(Button(this).apply {
-            text = "同步用户数据"
-            isAllCaps = false
-            setOnClickListener {
-                Thread { Rime.sync() }.start()
-            }
-        })
-        root.addView(Button(this).apply {
-            text = "重新部署"
-            isAllCaps = false
-            setOnClickListener {
-                getSharedPreferences("ty", MODE_PRIVATE).edit()
-                    .putBoolean("deployed", false).apply()
-                Rime.deploy()
-            }
-        })
+    private fun isNight(): Boolean {
+        val mode = resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+}
 
-        setContentView(root)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsScreen(
+    onEnable: () -> Unit,
+    onPick: () -> Unit,
+    onSync: () -> Unit,
+    onRedeploy: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .systemBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Typability", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            "读上下文的神经拼音输入法",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = "",
+            onValueChange = { },
+            readOnly = true,
+            enabled = false,
+            placeholder = { Text("点这里打字测试（beijing → 北京）") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onEnable, modifier = Modifier.fillMaxWidth()) { Text("① 启用输入法") }
+        Button(onClick = onPick, modifier = Modifier.fillMaxWidth()) { Text("② 选择为默认输入法") }
+        Button(onClick = onSync, modifier = Modifier.fillMaxWidth()) { Text("同步用户数据") }
+        Button(onClick = onRedeploy, modifier = Modifier.fillMaxWidth()) { Text("重新部署") }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Typability · 自研极简宿主",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }

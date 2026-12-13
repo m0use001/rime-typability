@@ -1,0 +1,387 @@
+package com.uniability.typability.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * 键盘面板：上层候选区（preedit 与候选分离）+ 下层键区。
+ *
+ * 对照 Gboard 的结构：
+ *   - preedit 独占一行（不再和候选挤在一起），左对齐、带下划线式强调
+ *   - 候选独立一行，可横向惯性滑动（LazyRow），首选用药丸 + primary 容器
+ *   - 键区无数字行、无飘字角标，功能键用 surfaceContainerHighest
+ *   - 每个键按下有缩放 spring + 触感反馈（haptic）
+ */
+@Composable
+fun KeyboardPanel(
+    preedit: String,
+    candidates: List<String>,
+    ascii: Boolean,
+    shiftOn: Boolean,
+    symbols: Boolean,
+    onKey: (Char, Boolean) -> Unit,
+    onSymbol: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onEnter: () -> Unit,
+    onSpace: () -> Unit,
+    onToggleAscii: () -> Unit,
+    onToggleSymbols: () -> Unit,
+    onSelectCandidate: (Int) -> Unit,
+    onPageCandidates: (Boolean) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        // ---------- 候选区：preedit 行 + 候选行 ----------
+        PreeditRow(preedit)
+        CandidateRow(
+            candidates = candidates,
+            onSelect = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onSelectCandidate(it)
+            },
+            onPage = onPageCandidates,
+        )
+        Spacer(Modifier.height(4.dp))
+        // ---------- 键区 ----------
+        KeyGrid(
+            ascii = ascii,
+            shiftOn = shiftOn,
+            symbols = symbols,
+            onKey = { c, shift ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onKey(c, shift)
+            },
+            onSymbol = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onSymbol(it)
+            },
+            onBackspace = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onBackspace()
+            },
+            onEnter = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onEnter()
+            },
+            onSpace = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onSpace()
+            },
+            onToggleAscii = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleAscii()
+            },
+            onToggleSymbols = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleSymbols()
+            },
+        )
+    }
+}
+
+/** preedit 独占一行：与候选彻底分离，不再挤在一起。 */
+@Composable
+private fun PreeditRow(preedit: String) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (preedit.isNotEmpty()) {
+            Text(
+                text = preedit,
+                style = T.TypePreedit.copy(color = MaterialTheme.colorScheme.primary),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 候选行：可惯性滑动，首选 = primary 容器药丸。 */
+@Composable
+private fun CandidateRow(
+    candidates: List<String>,
+    onSelect: (Int) -> Unit,
+    onPage: (Boolean) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    LazyRow(
+        state = listState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        itemsIndexed(candidates) { index, text ->
+            val first = index == 0
+            val bg by animateColorAsState(
+                targetValue = if (first) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerLow,
+                animationSpec = Motion.standardColor,
+                label = "candidateBg",
+            )
+            val fg by animateColorAsState(
+                targetValue = if (first) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurface,
+                animationSpec = Motion.standardColor,
+                label = "candidateFg",
+            )
+            Box(
+                Modifier
+                    .clip(T.ShapePill)
+                    .background(bg)
+                    .clickable { onSelect(index) }
+                    .padding(horizontal = if (first) 18.dp else 14.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = text,
+                    style = if (first) T.TypeCandidateFirst else T.TypeCandidate,
+                    color = fg,
+                    maxLines = 1,
+                )
+            }
+        }
+        // 滑动到末尾/开头可翻页（librime 候选分页）
+        if (candidates.isNotEmpty()) {
+            item {
+                Box(
+                    Modifier
+                        .size(width = 36.dp, height = 36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .clickable { onPage(false) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** 键帽：按下缩放 + 触感反馈。 */
+@Composable
+private fun KeyCap(
+    label: String,
+    modifier: Modifier = Modifier,
+    background: Color,
+    foreground: Color,
+    small: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = Motion.emphasized,
+        label = "keyScale",
+    )
+    Box(
+        modifier = modifier
+            .scale(scale)
+            .clip(T.ShapeKey)
+            .background(background)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = if (small) T.TypeKeySmall else T.TypeKey,
+            color = foreground,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun KeyGrid(
+    ascii: Boolean,
+    shiftOn: Boolean,
+    symbols: Boolean,
+    onKey: (Char, Boolean) -> Unit,
+    onSymbol: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onEnter: () -> Unit,
+    onSpace: () -> Unit,
+    onToggleAscii: () -> Unit,
+    onToggleSymbols: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val keyBg = scheme.surface
+    val funcBg = scheme.surfaceContainerHighest
+    val keyFg = scheme.onSurface
+    val funcFg = scheme.onSurfaceVariant
+
+    val rows = if (symbols) symbolRows() else letterRows()
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        rows.forEach { row ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                row.forEach { key ->
+                    when (key) {
+                        is KeySpec.Letter -> KeyCap(
+                            label = key.ch.toString().uppercase(),
+                            modifier = Modifier.weight(key.weight),
+                            background = keyBg,
+                            foreground = keyFg,
+                            small = key.small,
+                            onClick = { onKey(key.ch, shiftOn || ascii) },
+                        )
+                        is KeySpec.Action -> KeyCap(
+                            label = key.label,
+                            modifier = Modifier.weight(key.weight),
+                            background = if (key.accent) scheme.primary else funcBg,
+                            foreground = if (key.accent) scheme.onPrimary else funcFg,
+                            small = key.small,
+                            onClick = {
+                                when (key.action) {
+                                    KeyAction.Backspace -> onBackspace()
+                                    KeyAction.Enter -> onEnter()
+                                    KeyAction.Space -> onSpace()
+                                    KeyAction.Ascii -> onToggleAscii()
+                                    KeyAction.Symbols -> onToggleSymbols()
+                                    KeyAction.Shift -> Unit
+                                }
+                            },
+                        )
+                        is KeySpec.Symbol -> KeyCap(
+                            label = key.text,
+                            modifier = Modifier.weight(key.weight),
+                            background = keyBg,
+                            foreground = keyFg,
+                            small = key.small,
+                            onClick = { onSymbol(key.text) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- 键位模型 ----------
+
+sealed interface KeySpec {
+    val weight: Float
+    val small: Boolean
+
+    data class Letter(val ch: kotlin.Char, override val weight: Float, override val small: Boolean = false) : KeySpec
+    data class Symbol(val text: String, override val weight: Float, override val small: Boolean = false) : KeySpec
+    data class Action(
+        val label: String,
+        val action: KeyAction,
+        override val weight: Float,
+        val accent: Boolean = false,
+        override val small: Boolean = false,
+    ) : KeySpec
+}
+
+enum class KeyAction { Backspace, Enter, Space, Ascii, Symbols, Shift }
+
+/** 26 键布局：无数字行、无角标；行宽合计 100。 */
+private fun letterRows(): List<List<KeySpec>> = listOf(
+    "qwertyuiop".map { KeySpec.Letter(it, 1f) },
+    "asdfghjkl".map { KeySpec.Letter(it, 1f) },
+    listOf(
+        KeySpec.Action("⇧", KeyAction.Shift, 1.4f),
+        KeySpec.Letter('z', 1f), KeySpec.Letter('x', 1f), KeySpec.Letter('c', 1f),
+        KeySpec.Letter('v', 1f), KeySpec.Letter('b', 1f), KeySpec.Letter('n', 1f),
+        KeySpec.Letter('m', 1f),
+        KeySpec.Action("⌫", KeyAction.Backspace, 1.4f),
+    ),
+    listOf(
+        KeySpec.Action("123", KeyAction.Symbols, 1.4f),
+        KeySpec.Action("中", KeyAction.Ascii, 1.4f),
+        KeySpec.Action("空格", KeyAction.Space, 5f, small = true),
+        KeySpec.Letter('，', 1.4f),
+        KeySpec.Letter('。', 1.4f),
+        KeySpec.Action("⏎", KeyAction.Enter, 1.4f, accent = true),
+    ),
+)
+
+/** 符号页。 */
+private fun symbolRows(): List<List<KeySpec>> = listOf(
+    listOf(
+        KeySpec.Symbol("1", 1f), KeySpec.Symbol("2", 1f), KeySpec.Symbol("3", 1f),
+        KeySpec.Symbol("4", 1f), KeySpec.Symbol("5", 1f), KeySpec.Symbol("6", 1f),
+        KeySpec.Symbol("7", 1f), KeySpec.Symbol("8", 1f), KeySpec.Symbol("9", 1f),
+        KeySpec.Symbol("0", 1f),
+    ),
+    listOf(
+        KeySpec.Symbol("-", 1f), KeySpec.Symbol("/", 1f), KeySpec.Symbol(":", 1f),
+        KeySpec.Symbol("_", 1f), KeySpec.Symbol("（", 1f), KeySpec.Symbol("）", 1f),
+        KeySpec.Symbol("【", 1f), KeySpec.Symbol("】", 1f), KeySpec.Symbol("、", 1f),
+        KeySpec.Symbol("—", 1f),
+    ),
+    listOf(
+        KeySpec.Symbol("。", 1f), KeySpec.Symbol("，", 1f), KeySpec.Symbol("？", 1f),
+        KeySpec.Symbol("！", 1f), KeySpec.Symbol("“", 1f), KeySpec.Symbol("”", 1f),
+        KeySpec.Symbol("·", 1f), KeySpec.Symbol("…", 1f), KeySpec.Symbol("%", 1f),
+        KeySpec.Symbol("#", 1f),
+    ),
+    listOf(
+        KeySpec.Action("ABC", KeyAction.Symbols, 1.6f),
+        KeySpec.Action("中", KeyAction.Ascii, 1.4f),
+        KeySpec.Action("空格", KeyAction.Space, 5f, small = true),
+        KeySpec.Action("⌫", KeyAction.Backspace, 1.4f),
+        KeySpec.Action("⏎", KeyAction.Enter, 1.4f, accent = true),
+    ),
+)
