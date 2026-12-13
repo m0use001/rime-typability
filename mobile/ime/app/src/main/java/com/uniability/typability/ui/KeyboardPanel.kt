@@ -79,10 +79,8 @@ fun KeyboardPanel(
     val haptics = LocalHapticFeedback.current
     Column(
         Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             // 底部安全区：避开 ColorOS 叠在 IME 窗口上的「切换输入法」按钮与手势条。
-            // 固定值为主，系统 inset 只作补充且要钳上限——OPPO 的 IME 窗口 inset
-            // 含整块底部区域，直接用会把内容顶高、底部空出一大片。
             .padding(bottom = maxOf(T.KeySafeBottom, safeBottomPx.toDp().coerceAtMost(T.KeySafeMax)))
             .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
@@ -96,11 +94,8 @@ fun KeyboardPanel(
             },
             onPage = onPageCandidates,
         )
-        // ---------- 键区 ----------
-        // 键区吃满窗口剩余高度：OPPO 的 IME 窗口高度由系统偏好定（比内容高），
-        // 不吃满就会在底部空出一大片。键帽封顶 68dp，行间距自然收敛到 Gboard 比例。
+        // ---------- 键区（固定紧凑高度，绝不拉伸——拉伸会把键帽变成细长条）----------
         KeyGrid(
-            modifier = Modifier.weight(1f),
             ascii = ascii,
             shiftOn = shiftOn,
             symbols = symbols,
@@ -258,9 +253,8 @@ private fun KeyCap(
     )
     Box(
         modifier = modifier
-            // 键帽吃满行高，但封顶 68dp：窗口高时行间距收敛，键帽不会被拉成细长条
-            .fillMaxHeight()
-            .heightIn(min = T.KeyHeight, max = T.KeyHeightMax)
+            // 固定键高：绝不用 fillMaxHeight/weight 拉伸（会把键帽变成细长条）
+            .height(T.KeyHeight)
             .scale(scale)
             .clip(T.ShapeKey)
             .background(background)
@@ -322,9 +316,7 @@ private fun KeyGrid(
     ) {
         rows.forEach { row ->
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(T.KeyGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
