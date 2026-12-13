@@ -62,11 +62,14 @@ object T {
 
     // ---- 尺寸档位（S 档位，禁字面量）----
     val KeyHeight = 52.dp          // 键帽固定高（消除行高漂移）
+    val KeyHeightMax = 68.dp      // 键帽高度上限：窗口高时只让行间距变大，键帽不变形
     val CandidateHeight = 42.dp   // 候选药丸固定高（首选/次选同高）
     val KeyGap = 6.dp             // 键间距统一
     // 底部安全区：ColorOS 会在 IME 窗口右下角叠「切换输入法」按钮与手势条，
     // 底行若顶到窗口底会被压住——留出安全区把底行抬上去（见 KeySafeBottom）。
     val KeySafeBottom = 28.dp
+    /** 系统 inset 的上限：OPPO 的 IME 窗口 inset 含整块底部区域，不钳会顶出大片空白 */
+    val KeySafeMax = 48.dp
 }
 
 /** 键盘专用色板：随系统深浅色切换。 */

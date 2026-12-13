@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,13 +79,14 @@ fun KeyboardPanel(
     val haptics = LocalHapticFeedback.current
     Column(
         Modifier
-            .fillMaxWidth()
-            // 底部安全区：避开 ColorOS 叠在 IME 窗口上的「切换输入法」按钮与手势条，
-            // 否则底行的「。/⏎」会被系统按钮压住（用户实测反馈）。
-            .padding(bottom = maxOf(T.KeySafeBottom, safeBottomPx.toDp()))
+            .fillMaxSize()
+            // 底部安全区：避开 ColorOS 叠在 IME 窗口上的「切换输入法」按钮与手势条。
+            // 固定值为主，系统 inset 只作补充且要钳上限——OPPO 的 IME 窗口 inset
+            // 含整块底部区域，直接用会把内容顶高、底部空出一大片。
+            .padding(bottom = maxOf(T.KeySafeBottom, safeBottomPx.toDp().coerceAtMost(T.KeySafeMax)))
             .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        // ---------- 候选区：preedit 行 + 候选行 ----------
+        // ---------- 候选区：preedit 行 + 候选行（固定紧凑，不吃剩余）----------
         PreeditRow(preedit)
         CandidateRow(
             candidates = candidates,
@@ -92,9 +96,11 @@ fun KeyboardPanel(
             },
             onPage = onPageCandidates,
         )
-        Spacer(Modifier.height(4.dp))
         // ---------- 键区 ----------
+        // 键区吃满窗口剩余高度：OPPO 的 IME 窗口高度由系统偏好定（比内容高），
+        // 不吃满就会在底部空出一大片。键帽封顶 68dp，行间距自然收敛到 Gboard 比例。
         KeyGrid(
+            modifier = Modifier.weight(1f),
             ascii = ascii,
             shiftOn = shiftOn,
             symbols = symbols,
@@ -252,7 +258,9 @@ private fun KeyCap(
     )
     Box(
         modifier = modifier
-            .height(T.KeyHeight)
+            // 键帽吃满行高，但封顶 68dp：窗口高时行间距收敛，键帽不会被拉成细长条
+            .fillMaxHeight()
+            .heightIn(min = T.KeyHeight, max = T.KeyHeightMax)
             .scale(scale)
             .clip(T.ShapeKey)
             .background(background)
@@ -285,6 +293,7 @@ private fun KeyCap(
 
 @Composable
 private fun KeyGrid(
+    modifier: Modifier = Modifier,
     ascii: Boolean,
     shiftOn: Boolean,
     symbols: Boolean,
@@ -306,14 +315,16 @@ private fun KeyGrid(
     val rows = if (symbols) symbolRows() else letterRows()
 
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(T.KeyGap),
     ) {
         rows.forEach { row ->
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(T.KeyGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
