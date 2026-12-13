@@ -64,6 +64,9 @@ object T {
     val KeyHeight = 52.dp          // 键帽固定高（消除行高漂移）
     val CandidateHeight = 42.dp   // 候选药丸固定高（首选/次选同高）
     val KeyGap = 6.dp             // 键间距统一
+    // 底部安全区：ColorOS 会在 IME 窗口右下角叠「切换输入法」按钮与手势条，
+    // 底行若顶到窗口底会被压住——留出安全区把底行抬上去（见 KeySafeBottom）。
+    val KeySafeBottom = 28.dp
 }
 
 /** 键盘专用色板：随系统深浅色切换。 */

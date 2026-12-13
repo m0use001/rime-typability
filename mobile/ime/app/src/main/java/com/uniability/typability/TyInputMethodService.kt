@@ -46,6 +46,8 @@ class TyInputMethodService : InputMethodService(),
     private var candidates by mutableStateOf(emptyList<String>())
     private var ascii by mutableStateOf(false)
     private var symbols by mutableStateOf(false)
+    /** 系统底部安全区（导航栏/手势条）像素——与固定安全区取大者，避免被系统按钮压住 */
+    private var systemBottomInset by mutableStateOf(0)
 
     override fun onCreate() {
         super.onCreate()
@@ -81,6 +83,16 @@ class TyInputMethodService : InputMethodService(),
         view.setViewCompositionStrategy(
             androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
         )
+        // 系统底部 inset（手势条/导航栏）：与固定安全区取大者。
+        // ColorOS 还会在 IME 窗口右下角叠「切换输入法」按钮，固定安全区负责那部分。
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.systemGestures()
+            )
+            systemBottomInset = bars.bottom
+            insets
+        }
         view.setViewCompositionStrategy(
             androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
         )
@@ -92,6 +104,7 @@ class TyInputMethodService : InputMethodService(),
                     ascii = ascii,
                     shiftOn = false,
                     symbols = symbols,
+                    safeBottomPx = systemBottomInset,
                     onKey = { ch, shift ->
                         apply(Rime.processKey(ch.code, if (shift) 1 else 0))
                     },

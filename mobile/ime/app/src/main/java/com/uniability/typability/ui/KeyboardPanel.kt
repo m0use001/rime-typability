@@ -20,6 +20,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,9 +38,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -54,6 +62,7 @@ fun KeyboardPanel(
     ascii: Boolean,
     shiftOn: Boolean,
     symbols: Boolean,
+    safeBottomPx: Int = 0,
     onKey: (Char, Boolean) -> Unit,
     onSymbol: (String) -> Unit,
     onBackspace: () -> Unit,
@@ -68,6 +77,9 @@ fun KeyboardPanel(
     Column(
         Modifier
             .fillMaxWidth()
+            // 底部安全区：避开 ColorOS 叠在 IME 窗口上的「切换输入法」按钮与手势条，
+            // 否则底行的「。/⏎」会被系统按钮压住（用户实测反馈）。
+            .padding(bottom = maxOf(T.KeySafeBottom, safeBottomPx.toDp()))
             .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
         // ---------- 候选区：preedit 行 + 候选行 ----------
@@ -208,7 +220,12 @@ private fun CandidateRow(
                         .clickable { onPage(false) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.Icon(
+                        imageVector = Icons.Filled.KeyboardDoubleArrowRight,
+                        contentDescription = "下一页候选",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
@@ -223,6 +240,7 @@ private fun KeyCap(
     background: Color,
     foreground: Color,
     small: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -246,13 +264,22 @@ private fun KeyCap(
             .padding(vertical = 0.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = if (small) T.TypeKeySmall else T.TypeKey,
-            color = foreground,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
+        if (icon != null) {
+            androidx.compose.material3.Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = foreground,
+                modifier = Modifier.size(if (small) 18.dp else 24.dp),
+            )
+        } else {
+            Text(
+                text = label,
+                style = if (small) T.TypeKeySmall else T.TypeKey,
+                color = foreground,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -261,6 +288,7 @@ private fun KeyGrid(
     ascii: Boolean,
     shiftOn: Boolean,
     symbols: Boolean,
+    safeBottomPx: Int = 0,
     onKey: (Char, Boolean) -> Unit,
     onSymbol: (String) -> Unit,
     onBackspace: () -> Unit,
@@ -307,6 +335,7 @@ private fun KeyGrid(
                             background = if (key.accent) scheme.primary else funcBg,
                             foreground = if (key.accent) scheme.onPrimary else funcFg,
                             small = key.small,
+                            icon = key.icon,
                             onClick = {
                                 when (key.action) {
                                     KeyAction.Backspace -> onBackspace()
@@ -347,6 +376,8 @@ sealed interface KeySpec {
         override val weight: Float,
         val accent: Boolean = false,
         override val small: Boolean = false,
+        /** Material 图标（优先于文字标签渲染） */
+        val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     ) : KeySpec
 }
 
@@ -357,19 +388,23 @@ private fun letterRows(): List<List<KeySpec>> = listOf(
     "qwertyuiop".map { KeySpec.Letter(it, 1f) },
     "asdfghjkl".map { KeySpec.Letter(it, 1f) },
     listOf(
-        KeySpec.Action("⇧", KeyAction.Shift, 1.4f),
+        KeySpec.Action("Shift", KeyAction.Shift, 1.4f,
+            icon = Icons.Filled.ArrowUpward),
         KeySpec.Letter('z', 1f), KeySpec.Letter('x', 1f), KeySpec.Letter('c', 1f),
         KeySpec.Letter('v', 1f), KeySpec.Letter('b', 1f), KeySpec.Letter('n', 1f),
         KeySpec.Letter('m', 1f),
-        KeySpec.Action("⌫", KeyAction.Backspace, 1.4f),
+        KeySpec.Action("退格", KeyAction.Backspace, 1.4f,
+            icon = Icons.AutoMirrored.Filled.Backspace),
     ),
     listOf(
         KeySpec.Action("123", KeyAction.Symbols, 1.4f),
-        KeySpec.Action("中/英", KeyAction.Ascii, 1.4f),
+        KeySpec.Action("中英切换", KeyAction.Ascii, 1.4f,
+            icon = Icons.Filled.Translate),
         KeySpec.Action("空格", KeyAction.Space, 5.6f, small = true),
         KeySpec.Letter('，', 1.4f),
         KeySpec.Letter('。', 1.4f),
-        KeySpec.Action("⏎", KeyAction.Enter, 1.4f, accent = true),
+        KeySpec.Action("回车", KeyAction.Enter, 1.4f, accent = true,
+            icon = Icons.AutoMirrored.Filled.KeyboardReturn),
     ),
 )
 
@@ -395,9 +430,16 @@ private fun symbolRows(): List<List<KeySpec>> = listOf(
     ),
     listOf(
         KeySpec.Action("ABC", KeyAction.Symbols, 1.6f),
-        KeySpec.Action("中/英", KeyAction.Ascii, 1.4f),
+        KeySpec.Action("中英切换", KeyAction.Ascii, 1.4f,
+            icon = Icons.Filled.Translate),
         KeySpec.Action("空格", KeyAction.Space, 5.6f, small = true),
-        KeySpec.Action("⌫", KeyAction.Backspace, 1.4f),
-        KeySpec.Action("⏎", KeyAction.Enter, 1.4f, accent = true),
+        KeySpec.Action("退格", KeyAction.Backspace, 1.4f,
+            icon = Icons.AutoMirrored.Filled.Backspace),
+        KeySpec.Action("回车", KeyAction.Enter, 1.4f, accent = true,
+            icon = Icons.AutoMirrored.Filled.KeyboardReturn),
     ),
 )
+
+/** 像素 → dp（底部安全区换算）。 */
+@Composable
+private fun Int.toDp(): Dp = with(LocalDensity.current) { toFloat().dp }
