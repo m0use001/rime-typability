@@ -23,6 +23,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -77,6 +80,7 @@ private fun SettingsScreen(
     onSync: () -> Unit,
     onRedeploy: () -> Unit,
 ) {
+    var testText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     Column(
         Modifier
             .fillMaxWidth()
@@ -94,10 +98,8 @@ private fun SettingsScreen(
         )
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
-            value = "",
-            onValueChange = { },
-            readOnly = true,
-            enabled = false,
+            value = testText,
+            onValueChange = { testText = it },
             placeholder = { Text("点这里打字测试（beijing → 北京）") },
             modifier = Modifier.fillMaxWidth(),
         )

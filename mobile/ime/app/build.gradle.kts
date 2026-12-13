@@ -58,6 +58,9 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
+    // ComposeView 挂进 InputMethodService 需要 LifecycleOwner / SavedStateRegistryOwner
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.1")
+    implementation("androidx.savedstate:savedstate-ktx:1.3.1")
 
     // Compose + Material 3 Expressive（1.4.0-alpha 含 expressive API：
     // MotionScheme / expressive shapes / typography）

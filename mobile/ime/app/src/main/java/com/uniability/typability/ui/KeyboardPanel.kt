@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -120,20 +121,30 @@ fun KeyboardPanel(
 /** preedit 独占一行：与候选彻底分离，不再挤在一起。 */
 @Composable
 private fun PreeditRow(preedit: String) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(38.dp)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (preedit.isNotEmpty()) {
-            Text(
-                text = preedit,
-                style = T.TypePreedit.copy(color = MaterialTheme.colorScheme.primary),
-                maxLines = 1,
-            )
+    Column {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (preedit.isNotEmpty()) {
+                Text(
+                    text = preedit,
+                    style = T.TypePreedit.copy(color = MaterialTheme.colorScheme.primary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        // 与候选区之间的细分隔线，给两层一个视觉边界
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f))
+        )
     }
 }
 
@@ -181,6 +192,7 @@ private fun CandidateRow(
                     style = if (first) T.TypeCandidateFirst else T.TypeCandidate,
                     color = fg,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -286,7 +298,9 @@ private fun KeyGrid(
                             onClick = { onKey(key.ch, shiftOn || ascii) },
                         )
                         is KeySpec.Action -> KeyCap(
-                            label = key.label,
+                            label = if (key.action == KeyAction.Ascii) {
+                                if (ascii) "英" else "中"
+                            } else key.label,
                             modifier = Modifier.weight(key.weight),
                             background = if (key.accent) scheme.primary else funcBg,
                             foreground = if (key.accent) scheme.onPrimary else funcFg,
@@ -348,9 +362,9 @@ private fun letterRows(): List<List<KeySpec>> = listOf(
         KeySpec.Action("⌫", KeyAction.Backspace, 1.4f),
     ),
     listOf(
-        KeySpec.Action("123", KeyAction.Symbols, 1.4f),
-        KeySpec.Action("中", KeyAction.Ascii, 1.4f),
-        KeySpec.Action("空格", KeyAction.Space, 5f, small = true),
+        KeySpec.Action("123", KeyAction.Symbols, 1.3f),
+        KeySpec.Action("中/英", KeyAction.Ascii, 1.5f),
+        KeySpec.Action("空格", KeyAction.Space, 5.6f, small = true),
         KeySpec.Letter('，', 1.4f),
         KeySpec.Letter('。', 1.4f),
         KeySpec.Action("⏎", KeyAction.Enter, 1.4f, accent = true),
@@ -379,8 +393,8 @@ private fun symbolRows(): List<List<KeySpec>> = listOf(
     ),
     listOf(
         KeySpec.Action("ABC", KeyAction.Symbols, 1.6f),
-        KeySpec.Action("中", KeyAction.Ascii, 1.4f),
-        KeySpec.Action("空格", KeyAction.Space, 5f, small = true),
+        KeySpec.Action("中/英", KeyAction.Ascii, 1.5f),
+        KeySpec.Action("空格", KeyAction.Space, 5.6f, small = true),
         KeySpec.Action("⌫", KeyAction.Backspace, 1.4f),
         KeySpec.Action("⏎", KeyAction.Enter, 1.4f, accent = true),
     ),

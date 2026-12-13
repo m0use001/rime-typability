@@ -36,26 +36,27 @@ object T {
     val LightOnSurface = Color(0xFF1A1C1E)
     val LightOnSurfaceVariant = Color(0xFF5A6070)
 
-    // 暗色：整套走 dark scheme，不做「换黑底」
-    val DarkKeyboard = Color(0xFF121417)
-    val DarkKey = Color(0xFF2A2E34)
-    val DarkKeyFunc = Color(0xFF1D2025)
-    val DarkCandidate = Color(0xFF17191D)
-    val DarkOnSurface = Color(0xFFE3E5E8)
+    // 暗色：整套走 dark scheme，不做「换黑底」。
+    // 键帽要比键盘底明显亮一档，否则糊成一片（Gboard 暗色的做法）
+    val DarkKeyboard = Color(0xFF1B1E23)
+    val DarkKey = Color(0xFF3A4049)
+    val DarkKeyFunc = Color(0xFF272B31)
+    val DarkCandidate = Color(0xFF23272D)
+    val DarkOnSurface = Color(0xFFE6E8EB)
     val DarkOnSurfaceVariant = Color(0xFF9AA0A8)
 
     // ---- shape 档位（S1 十档标尺的语义归档）----
-    val ShapeKey = RoundedCornerShape(10.dp)        // 键帽：small
-    val ShapeKeyLarge = RoundedCornerShape(14.dp)   // 空格/回车：medium
+    val ShapeKey = RoundedCornerShape(12.dp)        // 键帽：medium（Gboard 观感更饱满）
+    val ShapeKeyLarge = RoundedCornerShape(16.dp)   // 空格/回车：large
     val ShapeCandidate = RoundedCornerShape(24.dp)  // 候选容器：large
     val ShapePill = RoundedCornerShape(50)          // 药丸候选：full
 
     // ---- type 层级（T 档位）----
-    val TypeCandidateFirst = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-    val TypeCandidate = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Normal)
+    val TypeCandidateFirst = TextStyle(fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+    val TypeCandidate = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.Normal)
     val TypePreedit = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium)
     val TypeKey = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Medium)
-    val TypeKeySmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    val TypeKeySmall = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }
 
 /** 键盘专用色板：随系统深浅色切换。 */

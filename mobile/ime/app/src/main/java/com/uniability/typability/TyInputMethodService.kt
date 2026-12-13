@@ -10,24 +10,49 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.uniability.typability.ui.KeyboardPanel
 import com.uniability.typability.ui.TypabilityKeyboardTheme
 
 /**
  * IME 服务：桥接 librime（native）与 Compose 键盘层。
  * 状态只有四个：preedit / candidates / ascii / symbols。
+ *
+ * InputMethodService 既不是 LifecycleOwner 也不是 SavedStateRegistryOwner，
+ * 但 ComposeView 挂进 inputView 树时需要 ViewTreeLifecycleOwner /
+ * ViewTreeSavedStateRegistryOwner，否则直接崩：
+ *   IllegalStateException: ViewTreeLifecycleOwner not found
  */
-class TyInputMethodService : InputMethodService() {
+class TyInputMethodService : InputMethodService(),
+    LifecycleOwner,
+    SavedStateRegistryOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateController.savedStateRegistry
 
     // Compose 侧状态
     private var preedit by mutableStateOf("")
     private var candidates by mutableStateOf(emptyList<String>())
     private var ascii by mutableStateOf(false)
     private var symbols by mutableStateOf(false)
-    private var composeView: ComposeView? = null
 
     override fun onCreate() {
         super.onCreate()
+        savedStateController.performAttach()
+        savedStateController.performRestore(null)
+        lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+
         TyApplication.ensureRimeData(this)
         Rime.startup(
             TyApplication.sharedDir(this).absolutePath,
@@ -38,13 +63,27 @@ class TyInputMethodService : InputMethodService() {
         TyApplication.markDeployed(this)
     }
 
+    override fun onDestroy() {
+        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        super.onDestroy()
+    }
+
     override fun onCreateInputView(): View {
-        val view = ComposeView(this).apply {
-            setViewCompositionStrategy(
-                androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
-            )
+        // IME 窗口的 decorView（android:id/parentPanel）上没有 ViewTreeLifecycleOwner /
+        // ViewTreeSavedStateRegistryOwner，ComposeView 找不到就会抛
+        // IllegalStateException: ViewTreeLifecycleOwner not found。
+        // 关键：owner 要挂在 **window decorView** 上（Compose 找不到时正是回头去查它）。
+        window?.window?.decorView?.let { decor ->
+            decor.setViewTreeLifecycleOwner(this)
+            decor.setViewTreeSavedStateRegistryOwner(this)
         }
-        composeView = view
+        val view = ComposeView(this)
+        view.setViewCompositionStrategy(
+            androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
+        )
+        view.setViewCompositionStrategy(
+            androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
+        )
         view.setContent {
             TypabilityKeyboardTheme(dark = isNightMode()) {
                 KeyboardPanel(
@@ -54,12 +93,9 @@ class TyInputMethodService : InputMethodService() {
                     shiftOn = false,
                     symbols = symbols,
                     onKey = { ch, shift ->
-                        val keysym = if (ch in 'a'..'z') ch.code else ch.code
-                        apply(Rime.processKey(keysym, if (shift) 1 else 0))
+                        apply(Rime.processKey(ch.code, if (shift) 1 else 0))
                     },
-                    onSymbol = { s ->
-                        apply(Rime.processKey(s.first().code, 0))
-                    },
+                    onSymbol = { s -> apply(Rime.processKey(s.first().code, 0)) },
                     onBackspace = {
                         val st = Rime.deleteBack()
                         if (!st.consumed) currentInputConnection?.deleteSurroundingText(1, 0)
