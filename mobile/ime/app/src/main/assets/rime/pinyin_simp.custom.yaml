@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Rime community
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Rime custom patch: pinyin_simp
+#
+# Trime ships no stroke dictionary, so drop the optional stroke reverse lookup.
+# Keeping it would make this schema depend on the stroke recipe, which in turn
+# pulls in the essay vocabulary just for character weights.
+#
+# `key/=: null` overwrites the node with null, i.e. removes it. A plain null
+# under `patch` is a no-op in librime's config compiler.
+
+patch:
+  # 用户可见的方案名（键盘角落显示）；「袖珍简化字拼音」是上游历史名
+  schema/name: Typability
+  schema/dependencies/=: null
+  engine/translators:
+    - punct_translator
+    - script_translator
+  # Typability 神经重排 filter（进程内 ORT；见 Typability 主仓 engine/typability）。
+  # 只挂 Filter 不挂 Translator：Translator 按音节分段调用，Filter 每次菜单
+  # 构建只调一次且能拿整段输入做整句解码。
+  engine/filters:
+    - typability_filter
+  reverse_lookup/=: null
+  recognizer/patterns/reverse_lookup/=: null

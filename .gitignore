@@ -69,3 +69,20 @@ trime/
 
 # vendored ORT Android 二进制（~145MB，不入库；构建前用 tools/fetch-ort-android.ps1 拉取）
 engine/typability/src/ort/
+
+# 自研移动端宿主：构建产物 + junction 指向的 fork 依赖树（勿入库）
+mobile/ime/.gradle/
+mobile/ime/app/build/
+mobile/ime/app/.cxx/
+mobile/ime/local.properties
+mobile/ime/app/src/main/jni/librime/
+mobile/ime/app/src/main/jni/boost/
+mobile/ime/app/src/main/jni/snappy/
+mobile/ime/app/src/main/jni/cmake/
+mobile/ime/app/src/main/jni/librime-lua/
+mobile/ime/app/src/main/jni/librime-octagram/
+mobile/ime/app/src/main/jni/librime-predict/
+mobile/ime/app/src/main/jni/librime-lua-deps/
+mobile/ime/app/src/main/jni/typability/
+mobile/ime/app/src/main/jni/boost-1.92.0.tar.xz
+mobile/ime/app/boost-*.tar.xz

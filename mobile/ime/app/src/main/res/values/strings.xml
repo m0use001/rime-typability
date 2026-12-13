@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Typability</string>
+    <string name="ime_label">Typability 神经拼音</string>
+    <string name="subtype_label">Typability</string>
+    <string name="settings_enable">启用输入法</string>
+    <string name="settings_pick">选择为默认输入法</string>
+    <string name="settings_sync">同步用户数据</string>
+    <string name="settings_redeploy">重新部署</string>
+</resources>
