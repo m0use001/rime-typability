@@ -10,6 +10,7 @@ target_link_options(tyrime PRIVATE "LINKER:--build-id=none")
 target_include_directories(tyrime PRIVATE
   "${CMAKE_BINARY_DIR}/librime/src"
   "${CMAKE_SOURCE_DIR}/librime/src"
+  "${CMAKE_SOURCE_DIR}/typability/src"   # inference_android.h（异步推理入口）
   "${X11Keysym}"
   "${Opencc_INCLUDE_PATH}"
 )

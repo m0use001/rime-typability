@@ -36,6 +36,8 @@ object Rime {
     private external fun nativeGetOption(option: String): Boolean
     private external fun nativeSync(): Boolean
     private external fun nativeDeploy()
+    private external fun nativeDecodeCached(req: String): String?
+    private external fun nativeDecodeSubmit(req: String)
 
     /** 一次按键后的完整状态快照，供 UI 渲染。 */
     data class State(
@@ -90,6 +92,18 @@ object Rime {
         executor.submit(Callable { nativeGetOption(name) }).get()
 
     fun sync(): Boolean = executor.submit(Callable { nativeSync() }).get()
+
+    /**
+     * 异步推理：查缓存（命中即用），未命中则提交后台计算并立刻返回 false。
+     * 手机端 filter 在 rime 主线程同步推理会让 CPU 飙到 86%、按键发涩，
+     * 所以神经结果走这条「先原生、后补充」的路径。
+     */
+    fun decodeAsync(req: String): String? {
+        val hit = executor.submit(Callable { nativeDecodeCached(req) }).get()
+        if (!hit.isNullOrEmpty()) return hit
+        executor.execute { nativeDecodeSubmit(req) }
+        return null
+    }
 
     fun deploy() = executor.execute { nativeDeploy() }
 

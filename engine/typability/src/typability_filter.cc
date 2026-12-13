@@ -81,6 +81,21 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
   std::string title = ForegroundWindowTitle();
   std::string key = ctx_text + "|" + input + "|" + app + "|" + title;
   std::string body;
+
+#ifdef __ANDROID__
+  // Android：进程内推理走异步通道——先查已完成的结果（微秒级），没有就提交后台
+  // 计算并立即返回原生候选。librime 的候选菜单惰性重建，后台算完后下一次
+  // Apply 会自动带上神经结果（真机实测同步推理会让 CPU 飙到 86%、按键发涩）。
+  {
+    std::string req = ctx_text + "\t" + input + "\t\t" + app + "\t" + title + "\n";
+    std::string cached;
+    if (!http_decode_cached(req, &cached)) {
+      http_decode_submit(req);
+      return translation;  // 先给原生候选，神经结果下一轮菜单生效
+    }
+    body = cached;
+  }
+#else
   auto it = cache_.find(key);
   if (it != cache_.end()) {
     body = it->second;
@@ -105,6 +120,7 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
     if (cache_.size() > 128) cache_.clear();
     cache_[key] = body;
   }
+#endif  // __ANDROID__
 
   // 先收集原生候选、记录其 quality 底：神经候选改排在原生之后，
   // 不再用固定 1000 硬压——硬压使神经 top-1 一旦猜错，就把正确的

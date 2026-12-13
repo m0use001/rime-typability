@@ -7,6 +7,11 @@
 
 #include <rime_api.h>
 
+// Typability 插件的异步推理入口（inference_android.cc 提供实现）。
+// 手机端实测：filter 在 rime 主线程同步推理 → 每按一键 CPU 飙 86%、按键发涩。
+// 改为「先给原生候选，模型结果后台算好、下一次菜单构建时生效」。
+#include "inference_android.h"
+
 // librime 插件（静态链入；声明见 RIME_REGISTER_MODULE 宏展开）
 extern void rime_require_module_lua();
 extern void rime_require_module_octagram();
@@ -195,6 +200,23 @@ Java_com_uniability_typability_Rime_nativeSync(JNIEnv*, jclass) {
 JNIEXPORT void JNICALL
 Java_com_uniability_typability_Rime_nativeDeploy(JNIEnv*, jclass) {
   api()->deploy();
+}
+
+// 异步推理：查已完成结果（命中即返回字符串），未命中返回 null。
+JNIEXPORT jstring JNICALL
+Java_com_uniability_typability_Rime_nativeDecodeCached(JNIEnv* env, jclass,
+                                                        jstring req) {
+  std::string key = jstr_to(env, req);
+  std::string body;
+  if (!typability::android_decode_cached(key, &body)) return nullptr;
+  return env->NewStringUTF(body.c_str());
+}
+
+// 异步推理：提交后台计算（同 key 去重）。
+JNIEXPORT void JNICALL
+Java_com_uniability_typability_Rime_nativeDecodeSubmit(JNIEnv* env, jclass,
+                                                        jstring req) {
+  typability::android_decode_submit(jstr_to(env, req));
 }
 
 }  // extern "C"

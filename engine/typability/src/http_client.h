@@ -11,6 +11,12 @@
 #ifdef __ANDROID__
 // Android：无 sidecar，进程内 ORT 直推（inference_android.cc）。
 // 签名与 HTTP 版一致：失败返回 false → filter 走原生候选兜底。
+//
+// 异步通道（手机端必需）：真机实测 filter 在 rime 主线程同步推理 → 每按一键
+// CPU 飙到 86%、按键发涩。改成：
+//   http_decode_cached(req, out)：查后台已完成的结果，命中即用（微秒级）
+//   http_decode_submit(req)：提交后台计算（可重入，同 key 去重）
+// librime 的候选菜单惰性重建，后台算完后下一次 Apply 自然带上神经结果。
 #include "inference_android.h"
 namespace typability {
 inline bool http_decode(const std::string& host, int port,
@@ -18,6 +24,12 @@ inline bool http_decode(const std::string& host, int port,
                         std::string* out) {
   (void)host; (void)port; (void)timeout_ms;
   return android_decode(body, out);
+}
+inline bool http_decode_cached(const std::string& req, std::string* out) {
+  return android_decode_cached(req, out);
+}
+inline void http_decode_submit(const std::string& req) {
+  android_decode_submit(req);
 }
 }  // namespace typability
 #else
