@@ -51,10 +51,9 @@ class TyInputMethodService : InputMethodService(),
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        if (!restarting) {
-            val st = Rime.clear()
-            render(st)
-        }
+        // 系统可能在 onCreateInputView 之前调 onStartInput——此时 UI 还没建
+        if (!this::bar.isInitialized || !this::keyboard.isInitialized) return
+        if (!restarting) render(Rime.clear())
     }
 
     // ---------- KeyboardView.Listener ----------

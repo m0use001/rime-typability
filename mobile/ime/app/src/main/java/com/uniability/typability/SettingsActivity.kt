@@ -60,6 +60,17 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         })
+        // 打字测试框：聚焦它必然绑定默认 IME，方便不依赖第三方 App 的自测
+        root.addView(android.widget.EditText(this).apply {
+            hint = "点这里打字测试（beijing → 北京）"
+            textSize = 16f
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setBackgroundColor(0xFFFFFFFF.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(24) }
+        })
+
         root.addView(Button(this).apply {
             text = "同步用户数据"
             isAllCaps = false

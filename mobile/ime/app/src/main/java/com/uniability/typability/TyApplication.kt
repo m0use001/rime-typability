@@ -10,7 +10,15 @@ import java.io.File
  *   files/rime_user = user_data_dir（用户词典、build/、typability 模型与日志）
  * 模型 .onnx 不打包（体积 + 隐私规则），由 tools/push-model.ps1 推到 rime_user/typability/。
  */
-object TyApplication {
+class TyApplication : android.app.Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        userDir(this)   // 确保 user_data_dir 存在（模型、build/ 都在这里）
+        ensureRimeData(this)
+    }
+
+    companion object {
 
     fun sharedDir(ctx: Context) = File(ctx.filesDir, "rime").apply { mkdirs() }
     fun userDir(ctx: Context) = File(ctx.filesDir, "rime_user").apply { mkdirs() }
@@ -22,7 +30,7 @@ object TyApplication {
     fun markDeployed(ctx: Context) = prefs(ctx).edit().putBoolean("deployed", true).apply()
 
     fun ensureRimeData(ctx: Context) {
-        val stamp = "1" // 配置版本；bump 后重拷
+        val stamp = "2" // 配置版本；bump 后重拷（2=加 default.custom.yaml 声明 pinyin_simp）
         if (prefs(ctx).getString("asset_stamp", "") == stamp) return
         copyAssets(ctx, "rime", sharedDir(ctx))
         prefs(ctx).edit().putString("asset_stamp", stamp).apply()
@@ -41,5 +49,6 @@ object TyApplication {
                 }
             }
         }
+    }
     }
 }
