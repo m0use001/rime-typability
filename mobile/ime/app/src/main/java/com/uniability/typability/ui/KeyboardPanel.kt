@@ -181,10 +181,11 @@ private fun CandidateRow(
             )
             Box(
                 Modifier
+                    .height(T.CandidateHeight)
                     .clip(T.ShapePill)
                     .background(bg)
                     .clickable { onSelect(index) }
-                    .padding(horizontal = if (first) 18.dp else 14.dp, vertical = 7.dp),
+                    .padding(horizontal = if (first) 18.dp else 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -233,6 +234,7 @@ private fun KeyCap(
     )
     Box(
         modifier = modifier
+            .height(T.KeyHeight)
             .scale(scale)
             .clip(T.ShapeKey)
             .background(background)
@@ -241,7 +243,7 @@ private fun KeyCap(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(vertical = 10.dp),
+            .padding(vertical = 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -279,12 +281,12 @@ private fun KeyGrid(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(T.KeyGap),
     ) {
         rows.forEach { row ->
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(T.KeyGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 row.forEach { key ->
@@ -362,8 +364,8 @@ private fun letterRows(): List<List<KeySpec>> = listOf(
         KeySpec.Action("⌫", KeyAction.Backspace, 1.4f),
     ),
     listOf(
-        KeySpec.Action("123", KeyAction.Symbols, 1.3f),
-        KeySpec.Action("中/英", KeyAction.Ascii, 1.5f),
+        KeySpec.Action("123", KeyAction.Symbols, 1.4f),
+        KeySpec.Action("中/英", KeyAction.Ascii, 1.4f),
         KeySpec.Action("空格", KeyAction.Space, 5.6f, small = true),
         KeySpec.Letter('，', 1.4f),
         KeySpec.Letter('。', 1.4f),
@@ -393,7 +395,7 @@ private fun symbolRows(): List<List<KeySpec>> = listOf(
     ),
     listOf(
         KeySpec.Action("ABC", KeyAction.Symbols, 1.6f),
-        KeySpec.Action("中/英", KeyAction.Ascii, 1.5f),
+        KeySpec.Action("中/英", KeyAction.Ascii, 1.4f),
         KeySpec.Action("空格", KeyAction.Space, 5.6f, small = true),
         KeySpec.Action("⌫", KeyAction.Backspace, 1.4f),
         KeySpec.Action("⏎", KeyAction.Enter, 1.4f, accent = true),

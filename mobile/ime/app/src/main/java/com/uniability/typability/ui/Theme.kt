@@ -52,11 +52,18 @@ object T {
     val ShapePill = RoundedCornerShape(50)          // 药丸候选：full
 
     // ---- type 层级（T 档位）----
-    val TypeCandidateFirst = TextStyle(fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-    val TypeCandidate = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.Normal)
-    val TypePreedit = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium)
+    // Gboard 口径：首选候选最大、次选候选与键帽同级、preedit 是编码行不做主角。
+    // （m3e-accept 首轮评审 B3 FAIL：候选字号曾大于键帽、preedit 垫底）
+    val TypeCandidateFirst = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+    val TypeCandidate = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Normal)
+    val TypePreedit = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Medium)
     val TypeKey = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Medium)
     val TypeKeySmall = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+
+    // ---- 尺寸档位（S 档位，禁字面量）----
+    val KeyHeight = 52.dp          // 键帽固定高（消除行高漂移）
+    val CandidateHeight = 42.dp   // 候选药丸固定高（首选/次选同高）
+    val KeyGap = 6.dp             // 键间距统一
 }
 
 /** 键盘专用色板：随系统深浅色切换。 */
