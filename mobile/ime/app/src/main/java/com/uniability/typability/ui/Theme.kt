@@ -70,9 +70,11 @@ object T {
 
     // ---- 尺寸档位（S 档位，禁字面量）----
     val KeyHeight = 46.dp          // 官方实测键帽高 ≈115px ÷ 2.625 ≈ 44dp，取 46dp
-    val KeyGapX = 2.dp             // 官方：相邻键帽之间只有 1~2dp 细缝
+    val KeyGapX = 5.dp             // 官方实测：键帽间横缝 ≈5.33dp（键宽随之收窄到 ≈35.4dp）
     val KeyGapY = 12.dp            // 官方实测行间距 ≈32px ÷ 2.625 ≈ 12dp
     val CandidateHeight = 44.dp   // 候选栏高
+    val ToolButtonSize = 32.dp    // 圆钮可见直径（官方口径）
+    val TargetSize = 48.dp        // 可点命中区下限（M3E 可点目标），视觉尺寸另计
     val ToolRowHeight = 40.dp     // 圆形工具钮行
     /** 第二行 9 键相对第一行的左偏移（官方实测 ≈0.55 键宽） */
     val Row2Offset = 0.55f

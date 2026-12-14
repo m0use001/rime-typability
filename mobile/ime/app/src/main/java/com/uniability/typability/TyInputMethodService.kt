@@ -102,8 +102,11 @@ class TyInputMethodService : InputMethodService(),
         android.util.Log.i("tyime", "onCreateInputView decor=${window?.window?.decorView != null}")
         attachOwners()
         val view = ComposeView(this)
+        // 深浅色切换等配置变化会让 IME 窗口 detach/attach：
+        // 用 DisposeOnDetachedFromWindow 会在 detach 时销毁 composition 且 attach 后不恢复，
+        // 结果暗色下键盘只剩窗口背景（键帽全没了）。改为随 ViewTree 生命周期释放。
         view.setViewCompositionStrategy(
-            androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
+            androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
         )
         // 系统底部 inset（手势条/导航栏）：与固定安全区取大者。
         // ColorOS 还会在 IME 窗口右下角叠「切换输入法」按钮，固定安全区负责那部分。
@@ -115,9 +118,6 @@ class TyInputMethodService : InputMethodService(),
             systemBottomInset = bars.bottom
             insets
         }
-        view.setViewCompositionStrategy(
-            androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
-        )
         view.setContent {
             TypabilityKeyboardTheme(dark = nightMode) {
                 KeyboardPanel(

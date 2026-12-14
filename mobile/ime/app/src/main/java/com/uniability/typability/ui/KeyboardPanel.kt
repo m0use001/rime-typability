@@ -330,7 +330,10 @@ private fun CandidateRow(
     }
 }
 
-/** 候选栏两端的圆形按钮（官方：左侧淡蓝圆钮，右侧白/暗圆钮）。 */
+/**
+ * 候选栏两端的圆形按钮。
+ * 视觉直径按官方 32dp；命中区扩到 48dp（M3E 可点目标下限），两者用内外两层实现。
+ */
 @Composable
 private fun RoundToolButton(
     icon: ImageVector,
@@ -341,19 +344,25 @@ private fun RoundToolButton(
 ) {
     Box(
         Modifier
-            .padding(horizontal = 8.dp)
-            .size(32.dp)
+            .size(T.TargetSize)
             .clip(CircleShape)
-            .background(background)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            icon,
-            contentDescription = description,
-            tint = foreground,
-            modifier = Modifier.size(18.dp),
-        )
+        Box(
+            Modifier
+                .size(T.ToolButtonSize)
+                .clip(CircleShape)
+                .background(background),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = description,
+                tint = foreground,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
@@ -364,13 +373,13 @@ private fun BottomBar(onHide: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(36.dp),
+            .height(T.ToolRowHeight),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             Modifier
-                .padding(start = 12.dp)
-                .size(32.dp)
+                .padding(start = 6.dp)
+                .size(T.TargetSize)          // 命中区 48dp
                 .clip(CircleShape)
                 .clickable(onClick = onHide),
             contentAlignment = Alignment.Center,
@@ -379,7 +388,7 @@ private fun BottomBar(onHide: () -> Unit) {
                 Icons.Filled.KeyboardArrowDown,
                 contentDescription = "收起键盘",
                 tint = tokens.candidateFg.copy(alpha = 0.65f),
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
     }
