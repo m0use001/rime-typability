@@ -29,6 +29,7 @@ object Rime {
     private external fun nativeGetCommit(): String?
     private external fun nativeGetMenu(): Array<String>
     private external fun nativeSelectCandidate(index: Int, shift: Boolean): Boolean
+    private external fun nativeDeleteCandidate(index: Int): Boolean
     private external fun nativeChangePage(backward: Boolean): Boolean
     private external fun nativeDeleteBack(): Boolean
     private external fun nativeClear()
@@ -66,6 +67,12 @@ object Rime {
 
     fun select(index: Int): State = executor.submit(Callable {
         nativeSelectCandidate(index, false)
+        readState(true)
+    }).get()
+
+    /** 候选长按：从用户词典删除该词（对照 Trime 长按候选删词）。 */
+    fun deleteCandidate(index: Int): State = executor.submit(Callable {
+        nativeDeleteCandidate(index)
         readState(true)
     }).get()
 

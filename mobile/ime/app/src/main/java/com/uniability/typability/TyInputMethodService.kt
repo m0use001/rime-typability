@@ -1,5 +1,6 @@
 package com.uniability.typability
 
+import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.Bundle
 import android.view.KeyEvent
@@ -49,6 +50,7 @@ class TyInputMethodService : InputMethodService(),
     private var shiftOn by mutableStateOf(false)
     private var page by mutableStateOf(com.uniability.typability.ui.KbPage.Letters)
     private var symTab by mutableStateOf(0)
+    private var enterLabel by mutableStateOf("换行")
     /** 系统底部安全区（导航栏/手势条）像素——与固定安全区取大者，避免被系统按钮压住 */
     private var systemBottomInset by mutableStateOf(0)
 
@@ -152,8 +154,16 @@ class TyInputMethodService : InputMethodService(),
                     onGotoPage = { page = it },
                     onSymTab = { symTab = it },
                     onSelectCandidate = { apply(Rime.select(it)) },
+                    onLongSelectCandidate = { apply(Rime.deleteCandidate(it)) },
                     onPageCandidates = { apply(Rime.changePage(it)) },
                     onEditKey = { handleEditKey(it) },
+                    enterLabel = enterLabel,
+                    onOpenSettings = {
+                        startActivity(
+                            Intent(this, SettingsActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
                 )
             }
         }
@@ -201,6 +211,16 @@ class TyInputMethodService : InputMethodService(),
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        // 回车键按 App 的动作显示「搜索/发送/完成/换行」（对照 Trime enter_labels）
+        enterLabel = when (info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)) {
+            EditorInfo.IME_ACTION_SEARCH -> "搜索"
+            EditorInfo.IME_ACTION_SEND -> "发送"
+            EditorInfo.IME_ACTION_GO -> "前往"
+            EditorInfo.IME_ACTION_DONE -> "完成"
+            EditorInfo.IME_ACTION_NEXT -> "下一"
+            EditorInfo.IME_ACTION_PREVIOUS -> "上一"
+            else -> info?.actionLabel?.toString()?.takeIf { it.isNotBlank() } ?: "换行"
+        }
         if (!restarting) apply(Rime.clear())
     }
 

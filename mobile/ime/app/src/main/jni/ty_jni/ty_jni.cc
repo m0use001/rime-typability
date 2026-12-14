@@ -202,6 +202,17 @@ Java_com_uniability_typability_Rime_nativeDeploy(JNIEnv*, jclass) {
   api()->deploy();
 }
 
+// 候选长按删词（从用户词典移除）
+JNIEXPORT jboolean JNICALL
+Java_com_uniability_typability_Rime_nativeDeleteCandidate(JNIEnv*, jclass,
+                                                          jint index) {
+  RimeSessionId s = ensure_session();
+  if (!s) return JNI_FALSE;
+  return api()->delete_candidate_on_current_page(s, (size_t)index)
+             ? JNI_TRUE
+             : JNI_FALSE;
+}
+
 // 异步推理：查已完成结果（命中即返回字符串），未命中返回 null。
 JNIEXPORT jstring JNICALL
 Java_com_uniability_typability_Rime_nativeDecodeCached(JNIEnv* env, jclass,

@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -81,8 +82,11 @@ fun KeyboardPanel(
     onGotoPage: (KbPage) -> Unit,
     onSymTab: (Int) -> Unit,
     onSelectCandidate: (Int) -> Unit,
+    onLongSelectCandidate: (Int) -> Unit,
     onPageCandidates: (Boolean) -> Unit,
     onEditKey: (String) -> Unit,
+    enterLabel: String = "换行",
+    onOpenSettings: () -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
     Column(
@@ -99,14 +103,19 @@ fun KeyboardPanel(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onSelectCandidate(it)
             },
+            onLongSelect = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLongSelectCandidate(it)
+            },
             onPage = onPageCandidates,
         )
         when (page) {
             KbPage.Letters -> LettersGrid(ascii, shiftOn, onChar, onBackspace, onEnter,
-                onSpace, onToggleAscii, onToggleShift, onGotoPage, haptics)
+                onSpace, onToggleAscii, onToggleShift, onGotoPage, enterLabel)
             KbPage.Symbols -> SymbolsGrid(symTab, onText, onBackspace, onEnter, onSpace,
-                onGotoPage, onSymTab, haptics)
-            KbPage.Edit -> EditGrid(onEditKey, onBackspace, onEnter, onGotoPage, haptics)
+                onGotoPage, onSymTab, enterLabel)
+            KbPage.Edit -> EditGrid(onEditKey, onBackspace, onEnter, onGotoPage, enterLabel,
+                onOpenSettings)
         }
     }
 }
@@ -147,6 +156,7 @@ private fun CandidateRow(
     candidates: List<String>,
     comments: List<String>,
     onSelect: (Int) -> Unit,
+    onLongSelect: (Int) -> Unit,
     onPage: (Boolean) -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -186,7 +196,10 @@ private fun CandidateRow(
                 Modifier
                     .clip(T.ShapePill)
                     .background(bg)
-                    .clickable { onSelect(index) }
+                    .combinedClickable(
+                        onClick = { onSelect(index) },
+                        onLongClick = { onLongSelect(index) },  // 长按删除用户词
+                    )
                     .padding(horizontal = if (first) 16.dp else 12.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -305,7 +318,7 @@ private fun LettersGrid(
     onToggleAscii: () -> Unit,
     onToggleShift: () -> Unit,
     onGotoPage: (KbPage) -> Unit,
-    haptics: androidx.compose.ui.hapticfeedback.HapticFeedback? = null,
+    enterLabel: String,
 ) {
     val scheme = MaterialTheme.colorScheme
     val keyBg = scheme.surface
@@ -351,8 +364,8 @@ private fun LettersGrid(
             KeyCap("空格", keyBg, keyFg, Modifier.weight(5f), small = true, onClick = onSpace)
             KeyCap("，", keyBg, keyFg, Modifier.weight(1.4f), onClick = { onChar('，', false) })
             KeyCap("。", keyBg, keyFg, Modifier.weight(1.4f), onClick = { onChar('。', false) })
-            KeyCap("回车", scheme.primary, scheme.onPrimary, Modifier.weight(1.4f),
-                icon = Icons.AutoMirrored.Filled.KeyboardReturn, onClick = onEnter)
+            KeyCap(enterLabel, scheme.primary, scheme.onPrimary, Modifier.weight(1.4f),
+                small = enterLabel.length > 1, onClick = onEnter)
         }
     }
 }
@@ -370,7 +383,7 @@ private fun SymbolsGrid(
     onSpace: () -> Unit,
     onGotoPage: (KbPage) -> Unit,
     onSymTab: (Int) -> Unit,
-    haptics: androidx.compose.ui.hapticfeedback.HapticFeedback? = null,
+    enterLabel: String,
 ) {
     val scheme = MaterialTheme.colorScheme
     val funcBg = scheme.surfaceContainerHighest
@@ -446,8 +459,8 @@ private fun SymbolsGrid(
             KeyCap("空格", scheme.surface, scheme.onSurface, Modifier.weight(5f), small = true, onClick = onSpace)
             KeyCap("退格", funcBg, funcFg, Modifier.weight(1.4f),
                 icon = Icons.AutoMirrored.Filled.Backspace, onRepeat = onBackspace, onClick = onBackspace)
-            KeyCap("回车", scheme.primary, scheme.onPrimary, Modifier.weight(1.4f),
-                icon = Icons.AutoMirrored.Filled.KeyboardReturn, onClick = onEnter)
+            KeyCap(enterLabel, scheme.primary, scheme.onPrimary, Modifier.weight(1.4f),
+                small = enterLabel.length > 1, onClick = onEnter)
         }
     }
 }
@@ -471,7 +484,8 @@ private fun EditGrid(
     onBackspace: () -> Unit,
     onEnter: () -> Unit,
     onGotoPage: (KbPage) -> Unit,
-    haptics: androidx.compose.ui.hapticfeedback.HapticFeedback? = null,
+    enterLabel: String,
+    onOpenSettings: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val funcBg = scheme.surfaceContainerHighest
@@ -494,9 +508,13 @@ private fun EditGrid(
         }
         // 第二行：剪贴板
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(T.KeyGap)) {
-            listOf("全选", "复制", "粘贴", "剪切", "撤销", "重做", "清空", "选中", "分享", "搜索").forEach { k ->
-                KeyCap(k, scheme.surface, scheme.onSurface, Modifier.weight(1f),
-                    fontSize = 12.sp, onClick = { onEditKey(k) })
+            listOf("全选", "复制", "粘贴", "剪切", "撤销", "重做", "清空", "设置", "搜索", "换行").forEach { k ->
+                KeyCap(k, if (k == "设置") funcBg else scheme.surface,
+                    if (k == "设置") funcFg else scheme.onSurface,
+                    Modifier.weight(1f),
+                    fontSize = 12.sp, onClick = {
+                        if (k == "设置") onOpenSettings() else onEditKey(k)
+                    })
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -505,8 +523,8 @@ private fun EditGrid(
             KeyCap("123", funcBg, funcFg, Modifier.weight(1.4f), onClick = { onGotoPage(KbPage.Symbols) })
             KeyCap("空格", scheme.surface, scheme.onSurface, Modifier.weight(5f), small = true,
                 onClick = { onEditKey(" ") })
-            KeyCap("回车", scheme.primary, scheme.onPrimary, Modifier.weight(1.4f),
-                icon = Icons.AutoMirrored.Filled.KeyboardReturn, onClick = onEnter)
+            KeyCap(enterLabel, scheme.primary, scheme.onPrimary, Modifier.weight(1.4f),
+                small = enterLabel.length > 1, onClick = onEnter)
         }
     }
 }
