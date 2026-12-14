@@ -663,12 +663,11 @@ private fun LettersGrid(
                     )
                 }
             }
-            // 第二行：9 键，键宽与第一行一致，整体右移约 0.55 键宽（官方实测）
+            // 第二行：9 键，键宽与第一行一致，整体居中
+            // （官方实测：偏移 ≈54px=0.57 键宽，左右边距 66/66 对称）
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = keyWidth * T.Row2Offset - T.KeyGapX / 2, end = T.KeyGapX / 2),
-                horizontalArrangement = Arrangement.spacedBy(T.KeyGapX),
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(T.KeyGapX, Alignment.CenterHorizontally),
             ) {
                 "asdfghjkl".forEach { c ->
                     KeyCap(

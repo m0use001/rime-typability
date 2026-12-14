@@ -278,16 +278,10 @@ class TyInputMethodService : InputMethodService(),
         }
     }
 
-    /** 自建 inputView（部分 ROM/模拟器不会回调 onCreateInputView，导致键盘窗口不显示）。 */
-    private var inputViewRef: View? = null
-    private var inputViewStartedByUs = false
-
-    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
-        inputViewStartedByUs = true
-        super.onStartInputView(info, restarting)
-    }
-
-    /** 深浅色切换：configChanges 拦住了窗口重建，这里只同步状态让 Compose 换色板。 */
+    /**
+     * 深浅色切换：configChanges 拦住了窗口重建，这里只同步状态让 Compose 换色板。
+     * 注意：若系统仍重建 IME 窗口，视图由系统重新走 onCreateInputView 流程，无需自建。
+     */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         nightMode = newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
@@ -298,20 +292,6 @@ class TyInputMethodService : InputMethodService(),
         super.onStartInput(info, restarting)
         android.util.Log.i("tyime", "onStartInput restarting=$restarting")
         attachOwners()
-        // 兜底自建 inputView：部分 ROM/模拟器不会回调 onCreateInputView，
-        // 导致 mInputView == null，showSoftInput() 直接失败（键盘窗口不显示）。
-        if (inputViewRef == null) {
-            inputViewRef = onCreateInputView()
-            setInputView(inputViewRef)
-        }
-        if (!inputViewStartedByUs) {
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                if (!inputViewStartedByUs) {
-                    android.util.Log.i("tyime", "startInputView fallback run")
-                    onStartInputView(info, restarting)
-                }
-            }, 300)
-        }
         // 回车键按 App 的动作显示「搜索/发送/完成/换行」（对照 Trime enter_labels）
         enterLabel = when (info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)) {
             EditorInfo.IME_ACTION_SEARCH -> "搜索"
