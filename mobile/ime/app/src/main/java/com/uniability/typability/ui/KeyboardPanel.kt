@@ -255,17 +255,24 @@ private fun CandidateRow(
 ) {
     val tokens = LocalKeyboardTokens.current
     val listState = rememberLazyListState()
-    // 侧滑到末尾自动翻页（对照 Trime 候选栏行为）
-    LaunchedEffect(listState, candidates.size) {
+    // 候选栏滑动翻页（Gboard：拖到本页末尾继续拖即翻到下一页，翻完回到页首）
+    LaunchedEffect(listState) {
         androidx.compose.runtime.snapshotFlow { listState.layoutInfo }
             .collect { info ->
-                val last = info.visibleItemsInfo.lastOrNull()
-                if (last != null && last.index == info.totalItemsCount - 2 &&
-                    last.offset + last.size >= info.viewportEndOffset - 2
-                ) {
-                    // 触底：翻页由用户继续滑动触发，这里不自动跳避免抖动
+                if (listState.isScrollInProgress) {
+                    val last = info.visibleItemsInfo.lastOrNull()
+                    if (last != null && info.totalItemsCount > 0 &&
+                        last.index >= info.totalItemsCount - 2 &&
+                        last.offset + last.size >= info.viewportEndOffset - 4
+                    ) {
+                        onPage(false)
+                    }
                 }
             }
+    }
+    // 换页后回到页首
+    LaunchedEffect(candidates) {
+        listState.scrollToItem(0)
     }
     Row(
         Modifier
