@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,8 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-/** 键盘页：字母 / 符号（分类 tab）/ emoji（独立页）/ 编辑（光标与剪贴板）。 */
-enum class KbPage { Letters, Symbols, Emoji, Edit }
+/** 键盘页：字母 / 符号（分类 tab）/ emoji（独立页）/ 剪贴板 / 编辑（光标与剪贴板动作）。 */
+enum class KbPage { Letters, Symbols, Emoji, Clipboard, Edit }
+
+/** 剪贴板条目（UI 层用，服务层从 ClipboardHistory 转换而来）。 */
+data class ClipboardItem(val text: String, val time: Long)
 
 /** 长按字母弹出的扩展字符（Gboard：长按 u 出 ü，长按 e 出 é…）。 */
 private val AccentMap: Map<Char, List<String>> = mapOf(
@@ -127,6 +131,9 @@ fun KeyboardPanel(
     onLongSelectCandidate: (Int) -> Unit,
     onPageCandidates: (Boolean) -> Unit,
     onEditKey: (String) -> Unit,
+    clipboardItems: List<ClipboardItem> = emptyList(),
+    onPasteClipboard: (String) -> Unit = {},
+    onClearClipboard: () -> Unit = {},
     enterLabel: String = "换行",
     onOpenSettings: () -> Unit = {},
     onHideKeyboard: () -> Unit = {},
@@ -154,7 +161,7 @@ fun KeyboardPanel(
                     onLongSelectCandidate(it)
                 },
                 onPage = onPageCandidates,
-                onOpenEdit = { onGotoPage(KbPage.Edit) },
+                onOpenEdit = { onGotoPage(KbPage.Clipboard) },
                 onOpenSettings = onOpenSettings,
             )
             when (page) {
@@ -181,6 +188,15 @@ fun KeyboardPanel(
                     onGotoPage, onSymTab, enterLabel)
                 KbPage.Emoji -> EmojiGrid(symTab, onText, onBackspace, onEnter, onSpace,
                     onGotoPage, onSymTab, enterLabel)
+                KbPage.Clipboard -> ClipboardGrid(
+                    items = clipboardItems,
+                    onPaste = onPasteClipboard,
+                    onClear = onClearClipboard,
+                    onGotoPage = onGotoPage,
+                    onSpace = onSpace,
+                    onEnter = onEnter,
+                    enterLabel = enterLabel,
+                )
                 KbPage.Edit -> EditGrid(onEditKey, onBackspace, onEnter, onGotoPage, enterLabel,
                     onOpenSettings)
             }
@@ -1042,6 +1058,138 @@ private fun EmojiGrid(
 @Composable
 private fun SpacerLike(modifier: Modifier) {
     Box(modifier.height(T.KeyGapX))
+}
+
+// ---------------------------------------------------------------------------
+// 剪贴板面板（Gboard 有独立剪贴板页；系统无历史 API，本地自建）
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun ClipboardGrid(
+    items: List<ClipboardItem>,
+    onPaste: (String) -> Unit,
+    onClear: () -> Unit,
+    onGotoPage: (KbPage) -> Unit,
+    onSpace: () -> Unit,
+    onEnter: () -> Unit,
+    enterLabel: String,
+) {
+    val tokens = LocalKeyboardTokens.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(T.KeyGapY),
+    ) {
+        // 标题行：剪贴板 + 清空
+        Row(
+            Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "剪贴板",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            )
+            Box(Modifier.weight(1f))
+            Text(
+                "清空",
+                fontSize = 13.sp,
+                color = tokens.candidateFg.copy(alpha = 0.7f),
+                modifier = Modifier.clickable { onClear() },
+            )
+        }
+        // 历史条目（Gboard：点条目直接粘贴到输入框）
+        if (items.isEmpty()) {
+            Box(
+                Modifier.fillMaxWidth().height(T.KeyHeight * 2),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "暂无剪贴板记录",
+                    fontSize = 14.sp,
+                    color = tokens.candidateFg.copy(alpha = 0.5f),
+                )
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxWidth().height(T.KeyHeight * 2),
+                verticalArrangement = Arrangement.spacedBy(T.KeyGapX),
+            ) {
+                items(items.size) { i ->
+                    val item = items[i]
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(T.ShapeKey)
+                            .background(tokens.keyBg)
+                            .clickable { onPaste(item.text) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            item.text,
+                            fontSize = 16.sp,
+                            color = tokens.keyFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+        // 底行
+        Row(
+            Modifier.fillMaxWidth().padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(T.KeyGapX),
+        ) {
+            KeyCap(
+                "ABC",
+                tokens.accentBg,
+                tokens.accentFg,
+                Modifier.weight(1.4f),
+                small = true,
+                onClick = { onGotoPage(KbPage.Letters) },
+            )
+            KeyCap(
+                "123",
+                tokens.accentBg,
+                tokens.accentFg,
+                Modifier.weight(1.4f),
+                small = true,
+                onClick = { onGotoPage(KbPage.Symbols) },
+            )
+            KeyCap(
+                "空格",
+                tokens.keyBg,
+                tokens.keyFg,
+                Modifier.weight(4.2f),
+                small = true,
+                onClick = onSpace,
+            )
+            if (enterLabel == "搜索") {
+                KeyCap(
+                    "搜索",
+                    tokens.searchBg,
+                    tokens.searchFg,
+                    Modifier.weight(1.4f),
+                    icon = Icons.Filled.Search,
+                    shape = CircleShape,
+                    onClick = onEnter,
+                )
+            } else {
+                KeyCap(
+                    enterLabel,
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.onPrimary,
+                    Modifier.weight(1.4f),
+                    small = enterLabel.length > 1,
+                    icon = if (enterLabel.length > 1) null else Icons.AutoMirrored.Filled.KeyboardReturn,
+                    onClick = onEnter,
+                )
+            }
+        }
+    }
 }
 
 /** 像素 → dp（底部安全区换算）。 */

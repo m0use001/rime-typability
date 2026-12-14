@@ -57,6 +57,9 @@ class TyInputMethodService : InputMethodService(),
     private var systemBottomInset by mutableStateOf(0)
     /** 深浅色（configChanges 声明后由 onConfigurationChanged 手动同步，Compose 侧据此换色板） */
     private var nightMode by mutableStateOf(false)
+    /** 剪贴板历史（本地自建，系统无历史 API） */
+    private var clipboardItems by mutableStateOf(emptyList<com.uniability.typability.ui.ClipboardItem>())
+    private var clipListener: android.content.ClipboardManager.OnPrimaryClipChangedListener? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -74,9 +77,23 @@ class TyInputMethodService : InputMethodService(),
             fullCheck = !TyApplication.deployedOnce(this),
         )
         TyApplication.markDeployed(this)
+
+        // 剪贴板历史：只在设备本地记录，不上传（隐私硬规则）
+        clipListener = ClipboardHistory.listen(this) { refreshClipboard() }
+        refreshClipboard()
+    }
+
+    private fun refreshClipboard() {
+        clipboardItems = ClipboardHistory.load(this).map {
+            com.uniability.typability.ui.ClipboardItem(it.text, it.time)
+        }
     }
 
     override fun onDestroy() {
+        clipListener?.let {
+            (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .removePrimaryClipChangedListener(it)
+        }
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
     }
@@ -178,6 +195,15 @@ class TyInputMethodService : InputMethodService(),
                     onLongSelectCandidate = { apply(Rime.deleteCandidate(it)) },
                     onPageCandidates = { apply(Rime.changePage(it)) },
                     onEditKey = { handleEditKey(it) },
+                    clipboardItems = clipboardItems,
+                    onPasteClipboard = { text ->
+                        currentInputConnection?.commitText(text, 1)
+                        page = com.uniability.typability.ui.KbPage.Letters
+                    },
+                    onClearClipboard = {
+                        ClipboardHistory.clear(this)
+                        refreshClipboard()
+                    },
                     enterLabel = enterLabel,
                     onOpenSettings = {
                         startActivity(
