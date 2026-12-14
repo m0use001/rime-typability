@@ -44,8 +44,11 @@ class TyInputMethodService : InputMethodService(),
     // Compose 侧状态
     private var preedit by mutableStateOf("")
     private var candidates by mutableStateOf(emptyList<String>())
+    private var comments by mutableStateOf(emptyList<String>())
     private var ascii by mutableStateOf(false)
-    private var symbols by mutableStateOf(false)
+    private var shiftOn by mutableStateOf(false)
+    private var page by mutableStateOf(com.uniability.typability.ui.KbPage.Letters)
+    private var symTab by mutableStateOf(0)
     /** 系统底部安全区（导航栏/手势条）像素——与固定安全区取大者，避免被系统按钮压住 */
     private var systemBottomInset by mutableStateOf(0)
 
@@ -101,14 +104,24 @@ class TyInputMethodService : InputMethodService(),
                 KeyboardPanel(
                     preedit = preedit,
                     candidates = candidates,
+                    comments = comments,
                     ascii = ascii,
-                    shiftOn = false,
-                    symbols = symbols,
+                    shiftOn = shiftOn,
+                    page = page,
+                    symTab = symTab,
                     safeBottomPx = systemBottomInset,
-                    onKey = { ch, shift ->
-                        apply(Rime.processKey(ch.code, if (shift) 1 else 0))
+                    onChar = { ch, shift ->
+                        val keysym = if (shift && ch in 'a'..'z') ch.uppercaseChar().code else ch.code
+                        apply(Rime.processKey(keysym, if (shift) 1 else 0))
+                        if (shift) shiftOn = false   // Shift 一次后复位
                     },
-                    onSymbol = { s -> apply(Rime.processKey(s.first().code, 0)) },
+                    onText = { s ->
+                        if (s.length == 1) apply(Rime.processKey(s[0].code, 0))
+                        else {
+                            // 颜文字/emoji 直接上屏（成品，不过 rime）
+                            currentInputConnection?.commitText(s, 1)
+                        }
+                    },
                     onBackspace = {
                         val st = Rime.deleteBack()
                         if (!st.consumed) currentInputConnection?.deleteSurroundingText(1, 0)
@@ -118,12 +131,8 @@ class TyInputMethodService : InputMethodService(),
                         val st = Rime.processKey(0xFF0D, 0)
                         if (!st.consumed) {
                             currentInputConnection?.let { ic ->
-                                ic.sendKeyEvent(
-                                    KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)
-                                )
-                                ic.sendKeyEvent(
-                                    KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER)
-                                )
+                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
                             }
                         } else apply(st)
                     },
@@ -139,13 +148,55 @@ class TyInputMethodService : InputMethodService(),
                         Rime.setOption("ascii_mode", ascii)
                         apply(Rime.clear())
                     },
-                    onToggleSymbols = { symbols = !symbols },
+                    onToggleShift = { shiftOn = !shiftOn },
+                    onGotoPage = { page = it },
+                    onSymTab = { symTab = it },
                     onSelectCandidate = { apply(Rime.select(it)) },
                     onPageCandidates = { apply(Rime.changePage(it)) },
+                    onEditKey = { handleEditKey(it) },
                 )
             }
         }
         return view
+    }
+
+    /** 编辑页动作：光标移动 / Home/End / 全选 / 剪贴板 / 撤销重做 */
+    private fun handleEditKey(k: String) {
+        val ic = currentInputConnection ?: return
+        fun key(code: Int, meta: Int = 0) {
+            ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta))
+            ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, meta))
+        }
+        when (k) {
+            "←" -> key(KeyEvent.KEYCODE_DPAD_LEFT)
+            "→" -> key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            "↑" -> key(KeyEvent.KEYCODE_DPAD_UP)
+            "↓" -> key(KeyEvent.KEYCODE_DPAD_DOWN)
+            "⇱" -> { // Home
+                val t = ic.getTextBeforeCursor(100000, 0)
+                ic.setSelection(t?.length ?: 0, t?.length ?: 0)
+            }
+            "⇲" -> { // End
+                val b = ic.getTextBeforeCursor(100000, 0)?.length ?: 0
+                val a = ic.getTextAfterCursor(100000, 0)?.length ?: 0
+                ic.setSelection(b + a, b + a)
+            }
+            "⇤", "全选" -> key(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
+            "⇥", "选中" -> key(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
+            "复制" -> key(KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON)
+            "剪切" -> key(KeyEvent.KEYCODE_X, KeyEvent.META_CTRL_ON)
+            "粘贴" -> {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(this)
+                if (!txt.isNullOrEmpty()) ic.commitText(txt, 1)
+            }
+            "撤销" -> key(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON)
+            "重做" -> key(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON)
+            "清空" -> { key(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON); key(KeyEvent.KEYCODE_DEL) }
+            "搜索" -> ic.performEditorAction(EditorInfo.IME_ACTION_SEARCH)
+            "分享" -> {}
+            " " -> ic.commitText(" ", 1)
+        }
     }
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
@@ -174,6 +225,7 @@ class TyInputMethodService : InputMethodService(),
         st.commit?.let { currentInputConnection?.commitText(it, 1) }
         preedit = st.preedit
         candidates = st.candidates
+        comments = st.comments
         ascii = st.ascii
     }
 
