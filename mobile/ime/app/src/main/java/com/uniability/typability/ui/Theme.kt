@@ -33,8 +33,8 @@ object T {
     val LightAccent = Color(0xFFDDE2F9)     // Shift/退格/逗号/句号：淡蓝紫
     val LightOnSurface = Color(0xFF1A1C1E)
     val LightOnSurfaceVariant = Color(0xFF5F6368)
-    val LightSearch = Color(0xFFFFFFFF)     // 搜索/回车键（亮色是白底深蓝图标）
-    val LightSearchFg = Color(0xFF001849)
+    val LightSearch = Color(0xFFB2C5FF)     // 搜索/回车键：官方是淡蓝圆底 + 深蓝图标
+    val LightSearchFg = Color(0xFF1A3E8F)
     val LightTool = Color(0xFFB2C5FF)       // 候选栏左侧圆形工具钮
     val LightToolFg = Color(0xFF1A3E8F)
     val LightMic = Color(0xFFFFFFFF)        // 右侧圆形钮（白底）

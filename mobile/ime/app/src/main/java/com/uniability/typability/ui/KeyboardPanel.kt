@@ -686,8 +686,8 @@ private fun LettersGrid(
             ) {
                 KeyCap(
                     label = "?123",
-                    background = tokens.accentBg,
-                    foreground = tokens.accentFg,
+                    background = tokens.keyBg,     // 官方：?123 是白底深字，逗号/句号才是淡蓝
+                    foreground = tokens.keyFg,
                     modifier = Modifier.weight(1.4f),
                     small = true,
                     onClick = { onGotoPage(KbPage.Symbols) },
