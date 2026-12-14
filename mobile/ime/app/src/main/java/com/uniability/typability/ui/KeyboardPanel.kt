@@ -5,7 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -469,6 +469,7 @@ private fun KeyCap(
         }
     }
     var swipeLeft = false
+    var suppressClick = false
     Box(
         modifier = modifier
             .height(T.KeyHeight)
@@ -478,16 +479,20 @@ private fun KeyCap(
             .then(
                 if (onSwipeLeft != null) {
                     Modifier.pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onHorizontalDrag = { change, drag ->
-                                if (drag < -24f && !swipeLeft) {
-                                    swipeLeft = true
+                        var acc = 0f
+                        var fired = false
+                        detectDragGestures(
+                            onDragStart = { acc = 0f; fired = false },
+                            onDrag = { change, amount ->
+                                acc += amount.x
+                                // 向左滑超过阈值即删整词（Gboard 手势），并吞掉本次点击
+                                if (!fired && acc < -30f) {
+                                    fired = true
+                                    suppressClick = true
                                     onSwipeLeft()
-                                    change.consume()
-                                } else if (drag > 24f) {
-                                    swipeLeft = false
                                 }
-                            }
+                                change.consume()
+                            },
                         )
                     }
                 } else Modifier
@@ -495,7 +500,7 @@ private fun KeyCap(
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick,
+                onClick = { if (!suppressClick) onClick() },
                 onLongClick = {
                     if (onLongPress != null) onLongPress(bounds) else onLongClick?.invoke()
                 },
