@@ -18,7 +18,8 @@ android {
         externalNativeBuild {
             cmake {
                 arguments("-DANDROID_STL=c++_static")
-                abiFilters += listOf("arm64-v8a")
+                // arm64-v8a = 真机；x86_64 = 模拟器（用于与 Gboard 同机对比验收）
+                abiFilters += listOf("arm64-v8a", "x86_64")
             }
         }
     }

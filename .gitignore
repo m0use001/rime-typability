@@ -86,3 +86,6 @@ mobile/ime/app/src/main/jni/librime-lua-deps/
 mobile/ime/app/src/main/jni/typability/
 mobile/ime/app/src/main/jni/boost-1.92.0.tar.xz
 mobile/ime/app/boost-*.tar.xz
+
+# 会话临时产物（截图 / 计划 / 评审证据，不入库）
+.zcode/

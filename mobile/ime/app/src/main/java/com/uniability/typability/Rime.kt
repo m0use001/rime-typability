@@ -82,6 +82,29 @@ object Rime {
         readState(ok)
     }).get()
 
+    /**
+     * 删除整个词（Gboard「退格键左滑」手势）。
+     * 组合态：退到词边界；已上屏时退化为删一个字符。
+     */
+    fun deleteWord(): State = executor.submit(Callable {
+        var st = readState(false)
+        var guard = 0
+        while (guard++ < 64) {
+            val pre = st.preedit
+            if (pre.isEmpty()) break
+            val last = pre.last()
+            if (!last.isLetterOrDigit() && last != '\'' && last != '’') {
+                // 词尾是分隔符：先删掉分隔符即可
+                nativeDeleteBack()
+                st = readState(true)
+                break
+            }
+            nativeDeleteBack()
+            st = readState(true)
+        }
+        st
+    }).get()
+
     fun clear(): State = executor.submit(Callable {
         nativeClear()
         readState(true)

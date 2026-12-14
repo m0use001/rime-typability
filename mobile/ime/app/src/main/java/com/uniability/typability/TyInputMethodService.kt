@@ -48,14 +48,20 @@ class TyInputMethodService : InputMethodService(),
     private var comments by mutableStateOf(emptyList<String>())
     private var ascii by mutableStateOf(false)
     private var shiftOn by mutableStateOf(false)
+    /** Shift 锁定（Gboard：双击 Shift 锁大写） */
+    private var shiftLocked by mutableStateOf(false)
     private var page by mutableStateOf(com.uniability.typability.ui.KbPage.Letters)
     private var symTab by mutableStateOf(0)
     private var enterLabel by mutableStateOf("换行")
     /** 系统底部安全区（导航栏/手势条）像素——与固定安全区取大者，避免被系统按钮压住 */
     private var systemBottomInset by mutableStateOf(0)
+    /** 深浅色（configChanges 声明后由 onConfigurationChanged 手动同步，Compose 侧据此换色板） */
+    private var nightMode by mutableStateOf(false)
 
     override fun onCreate() {
         super.onCreate()
+        android.util.Log.i("tyime", "onCreate")
+        nightMode = isNightMode()
         savedStateController.performAttach()
         savedStateController.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
@@ -76,14 +82,8 @@ class TyInputMethodService : InputMethodService(),
     }
 
     override fun onCreateInputView(): View {
-        // IME 窗口的 decorView（android:id/parentPanel）上没有 ViewTreeLifecycleOwner /
-        // ViewTreeSavedStateRegistryOwner，ComposeView 找不到就会抛
-        // IllegalStateException: ViewTreeLifecycleOwner not found。
-        // 关键：owner 要挂在 **window decorView** 上（Compose 找不到时正是回头去查它）。
-        window?.window?.decorView?.let { decor ->
-            decor.setViewTreeLifecycleOwner(this)
-            decor.setViewTreeSavedStateRegistryOwner(this)
-        }
+        android.util.Log.i("tyime", "onCreateInputView decor=${window?.window?.decorView != null}")
+        attachOwners()
         val view = ComposeView(this)
         view.setViewCompositionStrategy(
             androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
@@ -102,32 +102,44 @@ class TyInputMethodService : InputMethodService(),
             androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
         )
         view.setContent {
-            TypabilityKeyboardTheme(dark = isNightMode()) {
+            TypabilityKeyboardTheme(dark = nightMode) {
                 KeyboardPanel(
                     preedit = preedit,
                     candidates = candidates,
                     comments = comments,
                     ascii = ascii,
                     shiftOn = shiftOn,
+                    shiftLocked = shiftLocked,
                     page = page,
                     symTab = symTab,
                     safeBottomPx = systemBottomInset,
                     onChar = { ch, shift ->
                         val keysym = if (shift && ch in 'a'..'z') ch.uppercaseChar().code else ch.code
                         apply(Rime.processKey(keysym, if (shift) 1 else 0))
-                        if (shift) shiftOn = false   // Shift 一次后复位
+                        if (shift && !shiftLocked) shiftOn = false   // Shift 一次后复位（锁定时保持）
                     },
                     onText = { s ->
-                        if (s.length == 1) apply(Rime.processKey(s[0].code, 0))
-                        else {
-                            // 颜文字/emoji 直接上屏（成品，不过 rime）
-                            currentInputConnection?.commitText(s, 1)
+                        when {
+                            // 中文拼音用 v 表示 ü（Gboard：长按 v 弹 ü，点选后按 v 上屏）
+                            s == "ü" && !ascii -> apply(Rime.processKey('v'.code, 0))
+                            // ASCII 单字符走引擎
+                            s.length == 1 && s[0].code in 0x20..0x7E ->
+                                apply(Rime.processKey(s[0].code, 0))
+                            // 其余（emoji / 颜文字 / 变音符号）直接上屏
+                            else -> currentInputConnection?.commitText(s, 1)
                         }
                     },
                     onBackspace = {
                         val st = Rime.deleteBack()
                         if (!st.consumed) currentInputConnection?.deleteSurroundingText(1, 0)
                         else apply(st)
+                    },
+                    onBackspaceWord = {
+                        // 退格键左滑：删整词（Gboard 手势）
+                        val st = Rime.deleteWord()
+                        if (st.preedit.isEmpty() && !st.consumed) {
+                            currentInputConnection?.deleteSurroundingText(1, 0)
+                        } else apply(st)
                     },
                     onEnter = {
                         val st = Rime.processKey(0xFF0D, 0)
@@ -150,7 +162,16 @@ class TyInputMethodService : InputMethodService(),
                         Rime.setOption("ascii_mode", ascii)
                         apply(Rime.clear())
                     },
-                    onToggleShift = { shiftOn = !shiftOn },
+                    onToggleShift = {
+                        if (shiftLocked) {
+                            shiftLocked = false
+                            shiftOn = false
+                        } else shiftOn = !shiftOn
+                    },
+                    onLockShift = {           // 双击 Shift = 锁定大写（Gboard 手势）
+                        shiftLocked = true
+                        shiftOn = true
+                    },
                     onGotoPage = { page = it },
                     onSymTab = { symTab = it },
                     onSelectCandidate = { apply(Rime.select(it)) },
@@ -160,8 +181,17 @@ class TyInputMethodService : InputMethodService(),
                     enterLabel = enterLabel,
                     onOpenSettings = {
                         startActivity(
-                            Intent(this, SettingsActivity::class.java)
+                            Intent(this@TyInputMethodService, SettingsActivity::class.java)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
+                    onHideKeyboard = {
+                        // 官方最底行左侧 chevron：收起键盘
+                        window?.window?.decorView?.dispatchKeyEvent(
+                            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)
+                        )
+                        window?.window?.decorView?.dispatchKeyEvent(
+                            KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)
                         )
                     },
                 )
@@ -209,8 +239,53 @@ class TyInputMethodService : InputMethodService(),
         }
     }
 
+    /**
+     * IME 窗口的 decorView（android:id/parentPanel）上没有 ViewTreeLifecycleOwner /
+     * ViewTreeSavedStateRegistryOwner，ComposeView 找不到就会抛
+     * IllegalStateException: ViewTreeLifecycleOwner not found。
+     * 关键：owner 要挂在 **window decorView** 上（Compose 找不到时正是回头去查它）。
+     */
+    private fun attachOwners() {
+        window?.window?.decorView?.let { decor ->
+            decor.setViewTreeLifecycleOwner(this)
+            decor.setViewTreeSavedStateRegistryOwner(this)
+        }
+    }
+
+    /** 自建 inputView（部分 ROM/模拟器不会回调 onCreateInputView，导致键盘窗口不显示）。 */
+    private var inputViewRef: View? = null
+    private var inputViewStartedByUs = false
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        inputViewStartedByUs = true
+        super.onStartInputView(info, restarting)
+    }
+
+    /** 深浅色切换：configChanges 拦住了窗口重建，这里只同步状态让 Compose 换色板。 */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        nightMode = newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        android.util.Log.i("tyime", "onStartInput restarting=$restarting")
+        attachOwners()
+        // 兜底自建 inputView：部分 ROM/模拟器不会回调 onCreateInputView，
+        // 导致 mInputView == null，showSoftInput() 直接失败（键盘窗口不显示）。
+        if (inputViewRef == null) {
+            inputViewRef = onCreateInputView()
+            setInputView(inputViewRef)
+        }
+        if (!inputViewStartedByUs) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (!inputViewStartedByUs) {
+                    android.util.Log.i("tyime", "startInputView fallback run")
+                    onStartInputView(info, restarting)
+                }
+            }, 300)
+        }
         // 回车键按 App 的动作显示「搜索/发送/完成/换行」（对照 Trime enter_labels）
         enterLabel = when (info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)) {
             EditorInfo.IME_ACTION_SEARCH -> "搜索"

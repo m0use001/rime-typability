@@ -13,6 +13,8 @@
             android:name=".TyInputMethodService"
             android:exported="true"
             android:label="@string/ime_label"
+            android:theme="@android:style/Theme.InputMethod"
+            android:configChanges="uiMode|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|locale|layoutDirection|fontScale|density"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />
