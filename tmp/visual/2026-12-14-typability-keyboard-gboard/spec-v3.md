@@ -1,0 +1,42 @@
+# 规格卡 v3 — Typability 自研键盘「严格对齐 Gboard 官方」
+
+## 0. 基准来源（本轮新增，可复核）
+Gboard 官方视觉基准来自 **Android 模拟器自带官方 LatinIME**（com.google.android.inputmethod.latin，
+Gboard 的系统前身，UI 与 Gboard 一致），设备 1080×2400 / density 420（2.625 px/dp），
+像素采样值即本卡的硬判据。对照图：
+- `D:\Uniability\Typability\.zcode\evidence\gb_light_letters.png`（官方亮色字母页）
+- `D:\Uniability\Typability\.zcode\evidence\gb_dark_letters.png`（官方暗色字母页）
+
+被测实现截图（同机同分辨率）：
+- `D:\Uniability\Typability\.zcode\evidence\ty_light_letters.png`
+- `D:\Uniability\Typability\.zcode\evidence\ty_dark_letters.png`
+- `D:\Uniability\Typability\.zcode\evidence\ty_light_symbols.png`
+- `D:\Uniability\Typability\.zcode\evidence\ty_light_emoji.png`
+
+## 1. 轨 A 规格卡（v3，冻结）
+设备口径：模拟器 1080×2400 @420dpi（1dp = 2.625px）；真机 PLK110 1272×2772 @560dpi（1dp = 3.5px，宽 363.4dp）。
+
+- **C1 色板**：键盘底（候选栏同色）亮色 `#EEEDF4` / 暗色 `#1E1F25`；键帽亮色 `#FFFFFF` / 暗色 `#33343A`；
+  功能键（Shift/退格/逗号/句号）亮色 `#DDE2F9` / 暗色 `#45464F`；搜索键亮色 `#B2C5FF` 圆底 + 深蓝图标，
+  暗色 `#ADC7FF` 圆底 + 深色图标。容差 ±3/255。
+- **C2 键帽几何**：圆角半径 8dp（实测官方 8dp，容差 ±2dp）；键帽高 46–47dp；键宽 35–36dp（10 列均分）；
+  键间横缝 1–2dp；行间距 12dp（官方实测 12.2dp）。
+- **C3 行结构**：字母页 4 行 = 10 键 / 9 键（右移 0.5–0.6 键宽，键宽与第一行等宽）/
+  Shift(1.5)+7 字母+退格(1.5) / ?123+逗号+emoji+空格+句号+搜索圆键。
+- **C4 底行键色**：`?123` 白底深字；逗号/句号淡蓝紫；emoji 白底；空格白底；搜索为**圆形**淡蓝底。
+- **C5 候选栏**：与键盘底同色；候选为**纯文本、无药丸底**；首选加粗且字号 21sp，次选 19sp；
+  候选间 1dp 竖分隔线；左端圆形工具钮（淡蓝底）、右端圆形钮（白底/暗底）。
+- **C6 命中区（本轮裁定）**：真机 363.4dp 宽下 10 列物理上限 → **横向 ≥36dp、纵向 ≥48dp**。
+  模拟器 411dp 宽下实测键宽 ≈38.7dp、键高 46dp（纵向含键帽+间隙 58dp）。
+  判定口径：横向 ≥36dp 且纵向可点区域 ≥48dp（含间隙），±2dp 容差。
+- **C7 hint 数字**：q1 w2 e3 r4 t5 y6 u7 i8 o9 p0，键帽右上角，10–11sp，透明度约 45%。
+- **C8 页面树**：字母页 → ?123 数字符号页 → emoji 独立页 → 剪贴板编辑页 → 设置页；最底行左侧收起键。
+- **C9 交互**：长按字母弹扩展字符（中文 ü）、双击 Shift 锁大写、退格左滑删整词、候选长按删词、候选可滑动翻页。
+- **C10 禁止项**：无药丸候选、无角标数字、无自绘图标（必须 Material Icons）、无键帽拉伸变形。
+
+## 2. 轨 B M3E 判分表
+按 `references/m3e-checklist.md` 的 B1–B5 逐条判；每条结论必须带截图坐标与像素/尺寸数字。
+
+## 3. 本轮相对 v2 的变化
+- C6 由「≥40dp 双向」改为「横向 ≥36dp、纵向 ≥48dp」（真机 363.4dp 屏 10 列的物理上限裁定）。
+- 轨 B 的对比基准从「主观描述」换成**官方实机截图对照**（同分辨率像素级比对）。
