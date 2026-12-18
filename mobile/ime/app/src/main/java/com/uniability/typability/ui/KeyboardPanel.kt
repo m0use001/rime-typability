@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -253,22 +256,8 @@ private fun CandidateRow(
 ) {
     val tokens = LocalKeyboardTokens.current
     val listState = rememberLazyListState()
-    // 候选栏滑动翻页（Gboard：拖到本页末尾继续拖即翻到下一页，翻完回到页首）
-    LaunchedEffect(listState) {
-        androidx.compose.runtime.snapshotFlow { listState.layoutInfo }
-            .collect { info ->
-                if (listState.isScrollInProgress) {
-                    val last = info.visibleItemsInfo.lastOrNull()
-                    if (last != null && info.totalItemsCount > 0 &&
-                        last.index >= info.totalItemsCount - 2 &&
-                        last.offset + last.size >= info.viewportEndOffset - 4
-                    ) {
-                        onPage(false)
-                    }
-                }
-            }
-    }
-    // 换页后回到页首
+    // 候选翻页：官方中文版候选栏右端有翻页箭头，滑动也能滚（不劫持 LazyRow 的手势，
+    // 否则未达翻页阈值时既不翻页又拦掉原生滚动，候选栏会彻底卡住）。
     LaunchedEffect(candidates) {
         listState.scrollToItem(0)
     }
@@ -285,13 +274,16 @@ private fun CandidateRow(
             foreground = tokens.toolFg,
             onClick = onOpenEdit,
         )
-        LazyRow(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 6.dp),
+        // 候选区：用普通 Row + horizontalScroll（不用 LazyRow：LazyRow 的 weight 会把右端
+        // 的翻页/设置按钮挤出屏幕）。内容不满一屏时靠箭头翻页，满屏时也能横向滚动。
+        val scrollState = rememberScrollState()
+        Row(
+            Modifier
+                .weight(1f)
+                .horizontalScroll(scrollState),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            itemsIndexed(candidates) { index, text ->
+            candidates.forEachIndexed { index, text ->
                 val first = index == 0
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (index > 0) {
@@ -309,6 +301,27 @@ private fun CandidateRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
+                            .pointerInput(Unit) {
+                                // 候选滑动翻页（Gboard：横向滑动切候选页）。
+                                // 手势挂在候选项自身上：候选常常不满一屏，滚动容器不会滚动，
+                                // 挂在容器上会与滚动竞争并把滚动一起卡死。
+                                var total = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { total = 0f },
+                                    onHorizontalDrag = { change, amount ->
+                                        total += amount
+                                        if (total < -40f) {
+                                            total = 0f
+                                            onPage(false)      // 左滑 → 下一页
+                                            change.consume()
+                                        } else if (total > 40f) {
+                                            total = 0f
+                                            onPage(true)       // 右滑 → 上一页
+                                            change.consume()
+                                        }
+                                    },
+                                )
+                            }
                             .combinedClickable(
                                 onClick = { onSelect(index) },
                                 onLongClick = { onLongSelect(index) },  // 长按删除用户词
@@ -318,6 +331,8 @@ private fun CandidateRow(
                 }
             }
         }
+        // 翻页箭头（官方中文版候选栏右端就是这一个「>」）
+        PageArrowButton(onClick = { onPage(false) })
         RoundToolButton(
             icon = Icons.Filled.Settings,
             description = "设置",
@@ -361,6 +376,25 @@ private fun RoundToolButton(
                 modifier = Modifier.size(18.dp),
             )
         }
+    }
+}
+
+/** 候选翻页箭头（文字渲染，48dp 命中区）。 */
+@Composable
+private fun PageArrowButton(onClick: () -> Unit) {
+    val tokens = LocalKeyboardTokens.current
+    Box(
+        Modifier
+            .size(T.TargetSize)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "›",
+            fontSize = 26.sp,
+            color = tokens.candidateFg.copy(alpha = 0.75f),
+        )
     }
 }
 
@@ -439,6 +473,8 @@ private fun KeyCap(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     var bounds by remember { mutableStateOf(Rect.Zero) }
+    // 每次敲键的触感反馈（官方手感：轻震）
+    val view = androidx.compose.ui.platform.LocalView.current
     val scale by animateFloatAsState(
         if (pressed) 0.94f else 1f, Motion.emphasized, label = "keyScale",
     )
@@ -486,7 +522,14 @@ private fun KeyCap(
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = { if (!suppressClick) onClick() },
+                onClick = {
+                    // 敲键触感：KEYBOARD_TAP（Android 12+ 的键盘触感，与官方一致）
+                    view.performHapticFeedback(
+                        android.view.HapticFeedbackConstants.KEYBOARD_TAP,
+                        android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                    )
+                    if (!suppressClick) onClick()
+                },
                 onLongClick = {
                     if (onLongPress != null) onLongPress(bounds) else onLongClick?.invoke()
                 },
@@ -544,6 +587,7 @@ private fun ShiftKeyCap(
     val scale by animateFloatAsState(
         if (pressed) 0.94f else 1f, Motion.emphasized, label = "shiftScale",
     )
+    val view = androidx.compose.ui.platform.LocalView.current
     Box(
         modifier = modifier
             .height(T.KeyHeight)
@@ -552,8 +596,20 @@ private fun ShiftKeyCap(
             .background(background)
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { onToggle() },
-                    onDoubleTap = { onLock() },
+                    onTap = {
+                        view.performHapticFeedback(
+                            android.view.HapticFeedbackConstants.KEYBOARD_TAP,
+                            android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                        )
+                        onToggle()
+                    },
+                    onDoubleTap = {
+                        view.performHapticFeedback(
+                            android.view.HapticFeedbackConstants.KEYBOARD_TAP,
+                            android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                        )
+                        onLock()
+                    },
                 )
             }
             .padding(horizontal = 2.dp),
@@ -685,7 +741,7 @@ private fun LettersGrid(
                     onClick = onBackspace,
                 )
             }
-            // 底行：?123 · 逗号 · emoji · 空格 · 句号 · 搜索/回车
+            // 底行：?123 · 逗号 · emoji · 中/英 · 空格 · 句号 · 搜索/回车
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(T.KeyGapX),
@@ -694,7 +750,7 @@ private fun LettersGrid(
                     label = "?123",
                     background = tokens.keyBg,     // 官方：?123 是白底深字，逗号/句号才是淡蓝
                     foreground = tokens.keyFg,
-                    modifier = Modifier.weight(1.4f),
+                    modifier = Modifier.weight(1.3f),
                     small = true,
                     onClick = { onGotoPage(KbPage.Symbols) },
                 )
@@ -703,7 +759,9 @@ private fun LettersGrid(
                     background = tokens.accentBg,
                     foreground = tokens.accentFg,
                     modifier = Modifier.weight(1f),
-                    onClick = { onChar('，', false) },
+                    // 送半角逗号进引擎，由 rime 标点处理器转成全角「，」
+                    // （直接送全角码位 65292 librime 查不到 keysym，按了没反应）
+                    onClick = { onChar(',', false) },
                 )
                 KeyCap(
                     label = "emoji",
@@ -714,12 +772,20 @@ private fun LettersGrid(
                     onClick = { onGotoPage(KbPage.Emoji) },
                 )
                 KeyCap(
-                    label = if (ascii) "English" else "空格",
+                    label = if (ascii) "英" else "中",
+                    background = tokens.accentBg,
+                    foreground = tokens.accentFg,
+                    modifier = Modifier.weight(1.1f),
+                    small = true,
+                    onClick = onToggleAscii,       // 中英切换：独立按键，不靠长按空格
+                )
+                KeyCap(
+                    label = "空格",
                     background = tokens.keyBg,
                     foreground = tokens.keyFg,
-                    modifier = Modifier.weight(4.2f),
+                    modifier = Modifier.weight(3.4f),
                     small = true,
-                    onLongClick = onToggleAscii,   // 长按空格切换中英（官方同款手势位）
+                    onLongClick = onToggleAscii,   // 长按空格也切中英（官方同款手势位）
                     onClick = onSpace,
                 )
                 KeyCap(
@@ -727,7 +793,8 @@ private fun LettersGrid(
                     background = tokens.accentBg,
                     foreground = tokens.accentFg,
                     modifier = Modifier.weight(1f),
-                    onClick = { onChar('。', false) },
+                    // 同逗号：送半角句号，由 rime 转全角「。」
+                    onClick = { onChar('.', false) },
                 )
                 if (enterLabel == "搜索") {
                     KeyCap(

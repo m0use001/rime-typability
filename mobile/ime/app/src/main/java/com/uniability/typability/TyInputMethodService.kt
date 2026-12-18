@@ -131,14 +131,25 @@ class TyInputMethodService : InputMethodService(),
                     symTab = symTab,
                     safeBottomPx = systemBottomInset,
                     onChar = { ch, shift ->
-                        val keysym = if (shift && ch in 'a'..'z') ch.uppercaseChar().code else ch.code
-                        apply(Rime.processKey(keysym, if (shift) 1 else 0))
-                        if (shift && !shiftLocked) shiftOn = false   // Shift 一次后复位（锁定时保持）
+                        if (ascii) {
+                            // 英文模式：字符直接上屏，不走引擎
+                            // （引擎的 ascii_mode option 切过去后组合会话会哑，改由这一层分流）
+                            val s =
+                                if (shift && ch in 'a'..'z') ch.uppercaseChar().toString()
+                                else ch.toString()
+                            currentInputConnection?.commitText(s, 1)
+                        } else {
+                            val keysym =
+                                if (shift && ch in 'a'..'z') ch.uppercaseChar().code else ch.code
+                            apply(Rime.processKey(keysym, if (shift) 1 else 0))
+                            if (shift && !shiftLocked) shiftOn = false   // Shift 一次后复位（锁定时保持）
+                        }
                     },
                     onText = { s ->
                         when {
+                            ascii -> currentInputConnection?.commitText(s, 1)
                             // 中文拼音用 v 表示 ü（Gboard：长按 v 弹 ü，点选后按 v 上屏）
-                            s == "ü" && !ascii -> apply(Rime.processKey('v'.code, 0))
+                            s == "ü" -> apply(Rime.processKey('v'.code, 0))
                             // ASCII 单字符走引擎
                             s.length == 1 && s[0].code in 0x20..0x7E ->
                                 apply(Rime.processKey(s[0].code, 0))
@@ -168,15 +179,21 @@ class TyInputMethodService : InputMethodService(),
                         } else apply(st)
                     },
                     onSpace = {
-                        val st = Rime.processKey(0x20, 0)
-                        if (!st.consumed) {
-                            if (st.candidates.isNotEmpty()) apply(Rime.select(0))
-                            else currentInputConnection?.commitText(" ", 1)
-                        } else apply(st)
+                        if (ascii) {
+                            currentInputConnection?.commitText(" ", 1)
+                        } else {
+                            val st = Rime.processKey(0x20, 0)
+                            if (!st.consumed) {
+                                if (st.candidates.isNotEmpty()) apply(Rime.select(0))
+                                else currentInputConnection?.commitText(" ", 1)
+                            } else apply(st)
+                        }
                     },
                     onToggleAscii = {
+                        // 中英切换完全在这一层做：不再依赖引擎的 ascii_mode option
+                        // （切过去后引擎组合会话会哑，字母键全部无响应）
+                        android.util.Log.i("tyime", "toggleAscii -> ${!ascii}")
                         ascii = !ascii
-                        Rime.setOption("ascii_mode", ascii)
                         apply(Rime.clear())
                     },
                     onToggleShift = {
@@ -318,7 +335,9 @@ class TyInputMethodService : InputMethodService(),
         preedit = st.preedit
         candidates = st.candidates
         comments = st.comments
-        ascii = st.ascii
+        // 注意：不要再用 st.ascii 覆盖 ascii 状态——中英切换由这一层自己管
+        // （引擎的 ascii_mode option 已被弃用，st.ascii 恒为 false，
+        //  一旦回写就会把刚切好的「英文模式」立刻打回中文）
     }
 
     private fun isNightMode(): Boolean {
