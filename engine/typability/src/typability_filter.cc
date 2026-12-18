@@ -95,6 +95,40 @@ an<Translation> TypabilityFilter::Apply(an<Translation> translation,
     }
     body = cached;
   }
+  // 2026-12-18 关键修复：模型输出不再直接当候选注入。
+  // 旧实现把 translation 耗尽后重建菜单，Menu 反复 AddFilter 会逐轮吃掉原生候选，
+  // 最后只剩 2 个神经候选（实测 nihao → 「你 | 逆」），坏词也直接进候选列表。
+  // 现在只做非破坏性重排：按模型词序给 Menu 已缓存的候选改 quality，
+  // 不增删候选、不消耗 translation，原样返回。
+  std::vector<std::string> model_order;
+  {
+    size_t pos = 0;
+    while (pos < body.size() && model_order.size() < 8) {
+      size_t nl = body.find('\n', pos);
+      if (nl == std::string::npos) nl = body.size();
+      std::string line = body.substr(pos, nl - pos);
+      pos = nl + 1;
+      size_t tab = line.find('\t');
+      std::string text = (tab == std::string::npos) ? line : line.substr(0, tab);
+      if (!text.empty()) model_order.push_back(text);
+    }
+  }
+  if (!model_order.empty() && candidates) {
+    float top_q = -1e9f;
+    for (auto& c : *candidates) {
+      if (c && c->quality() > top_q) top_q = c->quality();
+    }
+    for (auto& c : *candidates) {
+      if (!c) continue;
+      for (size_t i = 0; i < model_order.size(); ++i) {
+        if (c->text() == model_order[i]) {
+          c->set_quality(top_q + 1.0f - i * 0.01f);  // 命中模型序 → 提到原生之前
+          break;
+        }
+      }
+    }
+  }
+  return translation;  // 候选集合不变，只改排序
 #else
   auto it = cache_.find(key);
   if (it != cache_.end()) {

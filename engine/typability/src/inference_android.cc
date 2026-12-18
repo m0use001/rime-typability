@@ -13,6 +13,7 @@
 #ifdef __ANDROID__
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
@@ -626,11 +627,15 @@ void async_worker(AsyncState* st) {
     }
     std::string out;
     bool ok = false;
+    auto t0 = std::chrono::steady_clock::now();
     try {
       ok = android_decode(req, &out);
     } catch (...) {
       ok = false;
     }
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t0).count();
+    LOG(INFO) << "[typability] android async decode " << ms << "ms ok=" << ok;
     std::lock_guard<std::mutex> lk(st->mu);
     st->pending.erase(req);
     if (ok && !out.empty()) {
@@ -657,6 +662,12 @@ void android_decode_submit(const std::string& req) {
   AsyncState& st = async_state();
   std::unique_lock<std::mutex> lk(st.mu);
   if (st.done.count(req) || st.pending.count(req)) return;
+  // 2026-12-18：打字是连续击键（nihao 五键）。旧逻辑把这 5 个中间态全部排队，
+  // 单 worker 串行跑 max320 模型 → 最后一键的结果要等前 4 次跑完，延迟数秒。
+  // 中间态没有价值：新请求到来时丢掉所有排队中的旧请求，只算最新的。
+  // 注意：正在执行的那个没法中断（ORT session 非线程安全），但最多只多等一次。
+  st.queue.clear();
+  st.pending.clear();
   st.pending.insert(req);
   st.queue.push_back(req);
   if (!st.worker.joinable()) {
