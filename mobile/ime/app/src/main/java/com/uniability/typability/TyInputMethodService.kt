@@ -51,6 +51,8 @@ class TyInputMethodService : InputMethodService(),
     /** Shift 锁定（Gboard：双击 Shift 锁大写） */
     private var shiftLocked by mutableStateOf(false)
     private var page by mutableStateOf(com.uniability.typability.ui.KbPage.Letters)
+    /** 页面栈：任何二级页都能逐级返回（Gboard 的页面树交互） */
+    private val pageStack = ArrayDeque<com.uniability.typability.ui.KbPage>()
     private var symTab by mutableStateOf(0)
     private var enterLabel by mutableStateOf("换行")
     /** 系统底部安全区（导航栏/手势条）像素——与固定安全区取大者，避免被系统按钮压住 */
@@ -206,7 +208,8 @@ class TyInputMethodService : InputMethodService(),
                         shiftLocked = true
                         shiftOn = true
                     },
-                    onGotoPage = { page = it },
+                    onGotoPage = { gotoPage(it) },
+                    onBack = { goBack() },
                     onSymTab = { symTab = it },
                     onSelectCandidate = { apply(Rime.select(it)) },
                     onLongSelectCandidate = { apply(Rime.deleteCandidate(it)) },
@@ -232,6 +235,23 @@ class TyInputMethodService : InputMethodService(),
             }
         }
         return view
+    }
+
+    /**
+     * 页面跳转（压栈）。二级页（符号/emoji/剪贴板/编辑）都能逐级返回，
+     * 系统返回键与页面左上角返回箭头都走 [goBack]。
+     */
+    private fun gotoPage(p: com.uniability.typability.ui.KbPage) {
+        if (p == page) return
+        pageStack.addLast(page)
+        page = p
+    }
+
+    /** 返回上一级页面；已在最外层则返回 false（此时交给系统收起键盘）。 */
+    private fun goBack(): Boolean {
+        if (pageStack.isEmpty()) return false
+        page = pageStack.removeLast()
+        return true
     }
 
     /** 编辑页动作：光标移动 / Home/End / 全选 / 剪贴板 / 撤销重做 */
@@ -310,10 +330,20 @@ class TyInputMethodService : InputMethodService(),
             EditorInfo.IME_ACTION_PREVIOUS -> "上一"
             else -> info?.actionLabel?.toString()?.takeIf { it.isNotBlank() } ?: "换行"
         }
-        if (!restarting) apply(Rime.clear())
+        if (!restarting) {
+            // 新会话一律回到字母页：系统 BACK 键是系统直接收走键盘的（IME 拦不到，
+            // InputMethodService.onKeyDown 根本收不到 BACK 事件），
+            // 如果二级页状态留着，用户收起再唤起会「停在剪贴板页」，看着像回不来。
+            page = com.uniability.typability.ui.KbPage.Letters
+            pageStack.clear()
+            apply(Rime.clear())
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        // 注意：系统 BACK 键不会派发到这里（Android 由 InputMethodManagerService 直接
+        // 收起 IME 窗口），所以「从二级页返回」靠页面左上角的返回箭头实现；
+        // 键盘被收起后再次唤起时，onStartInput 会把页面重置回字母页。
         val ic: InputConnection? = currentInputConnection
         if (ic == null) return super.onKeyDown(keyCode, event)
         val unicode = event.getUnicodeChar()

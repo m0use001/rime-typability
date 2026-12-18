@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -129,6 +130,7 @@ fun KeyboardPanel(
     onToggleShift: () -> Unit,
     onLockShift: () -> Unit = {},
     onGotoPage: (KbPage) -> Unit,
+    onBack: () -> Unit = {},
     onSymTab: (Int) -> Unit,
     onSelectCandidate: (Int) -> Unit,
     onLongSelectCandidate: (Int) -> Unit,
@@ -166,6 +168,29 @@ fun KeyboardPanel(
                 onOpenEdit = { onGotoPage(KbPage.Clipboard) },
                 onOpenSettings = onOpenSettings,
             )
+            // 二级页统一返回条：← 返回上一级 + 页面标题（官方页面树一致）
+            if (page != KbPage.Letters) {
+                PageHeader(
+                    title = when (page) {
+                        KbPage.Symbols -> "符号"
+                        KbPage.Emoji -> "Emoji"
+                        KbPage.Clipboard -> "剪贴板"
+                        KbPage.Edit -> "编辑"
+                        else -> ""
+                    },
+                    onBack = onBack,
+                    trailing = if (page == KbPage.Clipboard) {
+                        {
+                            Text(
+                                "清空",
+                                fontSize = 13.sp,
+                                color = tokens.candidateFg.copy(alpha = 0.7f),
+                                modifier = Modifier.clickable { onClearClipboard() },
+                            )
+                        }
+                    } else null,
+                )
+            }
             when (page) {
                 KbPage.Letters -> LettersGrid(
                     ascii = ascii,
@@ -376,6 +401,46 @@ private fun RoundToolButton(
                 modifier = Modifier.size(18.dp),
             )
         }
+    }
+}
+
+/** 二级页统一返回条：← 返回上一级 + 标题 + 可选右侧操作。 */
+@Composable
+private fun PageHeader(
+    title: String,
+    onBack: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val tokens = LocalKeyboardTokens.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(T.TargetSize)
+                .clip(CircleShape)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "返回",
+                tint = tokens.candidateFg,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Text(
+            title,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+        )
+        Box(Modifier.weight(1f))
+        trailing?.invoke()
     }
 }
 
@@ -1136,25 +1201,7 @@ private fun ClipboardGrid(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(T.KeyGapY),
     ) {
-        // 标题行：剪贴板 + 清空
-        Row(
-            Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "剪贴板",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            )
-            Box(Modifier.weight(1f))
-            Text(
-                "清空",
-                fontSize = 13.sp,
-                color = tokens.candidateFg.copy(alpha = 0.7f),
-                modifier = Modifier.clickable { onClear() },
-            )
-        }
+        // 标题行已由统一的 PageHeader 提供（返回箭头 + 标题 + 清空）
         // 历史条目（Gboard：点条目直接粘贴到输入框）
         if (items.isEmpty()) {
             Box(
