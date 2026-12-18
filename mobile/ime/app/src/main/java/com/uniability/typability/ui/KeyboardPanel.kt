@@ -136,7 +136,6 @@ fun KeyboardPanel(
     onClearClipboard: () -> Unit = {},
     enterLabel: String = "换行",
     onOpenSettings: () -> Unit = {},
-    onHideKeyboard: () -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
     val tokens = LocalKeyboardTokens.current
@@ -200,7 +199,6 @@ fun KeyboardPanel(
                 KbPage.Edit -> EditGrid(onEditKey, onBackspace, onEnter, onGotoPage, enterLabel,
                     onOpenSettings)
             }
-            BottomBar(onHideKeyboard)
         }
         accentPopup?.let { popup ->
             AccentPopupLayer(
@@ -361,34 +359,6 @@ private fun RoundToolButton(
                 contentDescription = description,
                 tint = foreground,
                 modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
-
-/** 最底行：官方左侧是收起键盘的 chevron-down（右侧 globe 由系统装饰承担）。 */
-@Composable
-private fun BottomBar(onHide: () -> Unit) {
-    val tokens = LocalKeyboardTokens.current
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(T.ToolRowHeight),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier
-                .padding(start = 6.dp)
-                .size(T.TargetSize)          // 命中区 48dp
-                .clip(CircleShape)
-                .clickable(onClick = onHide),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Filled.KeyboardArrowDown,
-                contentDescription = "收起键盘",
-                tint = tokens.candidateFg.copy(alpha = 0.65f),
-                modifier = Modifier.size(22.dp),
             )
         }
     }

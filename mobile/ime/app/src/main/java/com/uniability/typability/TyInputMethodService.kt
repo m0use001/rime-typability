@@ -211,32 +211,10 @@ class TyInputMethodService : InputMethodService(),
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                     },
-                    onHideKeyboard = { hideKeyboard() },
                 )
             }
         }
         return view
-    }
-
-    /**
-     * 收起键盘（官方最底行左侧 chevron）。
-     *
-     * 旧实现往 IME 窗口 dispatch 一个合成的 BACK 键——那是绕过系统 hide/show 状态机的
-     * 野路子：系统只当作「窗口不可见」，没有收到一次规范的 hide 请求，于是之后编辑框
-     * 再请求显示时会被忽略，表现为「收起之后就再也弹不出来」。
-     *
-     * 现在走 AOSP 正规通道：
-     *   ① InputMethodService.requestHideSelf(0)（API 30+）——由系统 InputMethodManagerService
-     *      处理隐藏请求，mShowInputRequested 状态一致，点击输入框能正常再唤起；
-     *   ② 老系统（API < 30）兜底用 InputConnection.performPrivateCommand("hideKeyboard")。
-     */
-    private fun hideKeyboard() {
-        android.util.Log.i("tyime", "hideKeyboard requested sdk=${android.os.Build.VERSION.SDK_INT}")
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            requestHideSelf(0)
-        } else {
-            currentInputConnection?.performPrivateCommand("hideKeyboard", null)
-        }
     }
 
     /** 编辑页动作：光标移动 / Home/End / 全选 / 剪贴板 / 撤销重做 */
