@@ -225,22 +225,17 @@ class TyInputMethodService : InputMethodService(),
      * 野路子：系统只当作「窗口不可见」，没有收到一次规范的 hide 请求，于是之后编辑框
      * 再请求显示时会被忽略，表现为「收起之后就再也弹不出来」。
      *
-     * 现在走两条正规通道：
-     *   ① InputConnection.performPrivateCommand("hideKeyboard") —— AOSP
-     *      InputMethodManagerService 认这个约定命令；
-     *   ② InputMethodManager.hideSoftInputFromWindow(token) —— 兜底。
-     * 两条都走完后系统的 mShowInputRequested 状态一致，点击输入框能正常再唤起。
+     * 现在走 AOSP 正规通道：
+     *   ① InputMethodService.requestHideSelf(0)（API 30+）——由系统 InputMethodManagerService
+     *      处理隐藏请求，mShowInputRequested 状态一致，点击输入框能正常再唤起；
+     *   ② 老系统（API < 30）兜底用 InputConnection.performPrivateCommand("hideKeyboard")。
      */
     private fun hideKeyboard() {
-        android.util.Log.i("tyime", "hideKeyboard requested")
-        val ic = currentInputConnection
-        if (ic != null) {
-            ic.performPrivateCommand("hideKeyboard", null)
-        }
-        val token = window?.window?.attributes?.token
-        if (token != null) {
-            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
-                .hideSoftInputFromWindow(token, 0)
+        android.util.Log.i("tyime", "hideKeyboard requested sdk=${android.os.Build.VERSION.SDK_INT}")
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            requestHideSelf(0)
+        } else {
+            currentInputConnection?.performPrivateCommand("hideKeyboard", null)
         }
     }
 
