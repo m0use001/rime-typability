@@ -211,19 +211,37 @@ class TyInputMethodService : InputMethodService(),
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                     },
-                    onHideKeyboard = {
-                        // 官方最底行左侧 chevron：收起键盘
-                        window?.window?.decorView?.dispatchKeyEvent(
-                            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)
-                        )
-                        window?.window?.decorView?.dispatchKeyEvent(
-                            KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)
-                        )
-                    },
+                    onHideKeyboard = { hideKeyboard() },
                 )
             }
         }
         return view
+    }
+
+    /**
+     * 收起键盘（官方最底行左侧 chevron）。
+     *
+     * 旧实现往 IME 窗口 dispatch 一个合成的 BACK 键——那是绕过系统 hide/show 状态机的
+     * 野路子：系统只当作「窗口不可见」，没有收到一次规范的 hide 请求，于是之后编辑框
+     * 再请求显示时会被忽略，表现为「收起之后就再也弹不出来」。
+     *
+     * 现在走两条正规通道：
+     *   ① InputConnection.performPrivateCommand("hideKeyboard") —— AOSP
+     *      InputMethodManagerService 认这个约定命令；
+     *   ② InputMethodManager.hideSoftInputFromWindow(token) —— 兜底。
+     * 两条都走完后系统的 mShowInputRequested 状态一致，点击输入框能正常再唤起。
+     */
+    private fun hideKeyboard() {
+        android.util.Log.i("tyime", "hideKeyboard requested")
+        val ic = currentInputConnection
+        if (ic != null) {
+            ic.performPrivateCommand("hideKeyboard", null)
+        }
+        val token = window?.window?.attributes?.token
+        if (token != null) {
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .hideSoftInputFromWindow(token, 0)
+        }
     }
 
     /** 编辑页动作：光标移动 / Home/End / 全选 / 剪贴板 / 撤销重做 */
