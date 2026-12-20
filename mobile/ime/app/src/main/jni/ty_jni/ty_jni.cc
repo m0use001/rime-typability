@@ -213,6 +213,13 @@ Java_com_uniability_typability_Rime_nativeDeleteCandidate(JNIEnv*, jclass,
              : JNI_FALSE;
 }
 
+// 显式设置模型目录（FlorisBoard 等不初始化 librime 的宿主用）
+JNIEXPORT void JNICALL
+Java_com_uniability_typability_Rime_nativeSetModelDir(JNIEnv* env, jclass,
+                                                       jstring dir) {
+  typability::android_set_model_dir(jstr_to(env, dir));
+}
+
 // 异步推理：查已完成结果（命中即返回字符串），未命中返回 null。
 JNIEXPORT jstring JNICALL
 Java_com_uniability_typability_Rime_nativeDecodeCached(JNIEnv* env, jclass,

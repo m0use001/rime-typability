@@ -11,6 +11,10 @@
 
 namespace typability {
 
+// 覆盖模型目录（FlorisBoard 等不初始化 librime 的宿主必须显式设置；
+// 传空串恢复「从 librime user_data_dir 读取」的默认行为）。
+void android_set_model_dir(const std::string& dir);
+
 // 线程安全（rime 工作线程调用）。首次调用懒加载模型。
 bool android_decode(const std::string& req, std::string* resp);
 
